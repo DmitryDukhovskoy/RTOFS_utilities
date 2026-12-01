@@ -157,7 +157,7 @@ def calc_divU(dltI, dltJ, ii, jj, U2d, V2d, Acell, DX, DY):
 flice = config_ml["GDAS"]["flsoca_ice"].format(YR=YRr, MM=MMr, DD=DDr)
 dflice = os.path.join(pthice, flice)
 
-assert os.path.isfile(dflice), "File not found: {dflice}"
+assert os.path.isfile(dflice), f"File not found: {dflice}"
 with xr.open_dataset(dflice) as dsice:
   U2d = dsice["uvel"].values
   V2d = dsice["vvel"].values

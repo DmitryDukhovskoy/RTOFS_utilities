@@ -190,9 +190,8 @@ hlon, hlat = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
 with xarray.open_dataset(dftopo_mom) as dstopo:
   HH = dstopo['depth'].data.squeeze()
 
-HH = np.where(HH < 1.e-20, np.nan, HH)
-HH = -HH
-HH = np.where(np.isnan(HH), 1., HH)
+if np.nanmin(HH) >= 0:
+  HH = np.where(HH < 1.e-20, np.nan, -HH)
 
 jdm, idm = HH.shape
 
@@ -204,8 +203,6 @@ if regn == 'south':
   RMsk = np.where(hlat > -60., 0, RMsk)
 elif regn == 'north':
   RMsk = np.where(hlat < 50, 0, RMsk)
-
-
 
 nprst  = len(PRST)
 nexpts = len(ENMBS)
@@ -258,37 +255,46 @@ for enmb in ENMBS:
     print(f"Processing {dflcice}")
     # Different ending is handled _d (daily mean) _h (N-hr means)
     # Depending on specification in ice_in, daily mean may have _d or _h
-    with xarray.open_dataset(dflcice) as dcice:
-      for varnm in ['aice_h', 'aice_d']:
-        if varnm in dcice:
-          AA = dcice[varnm].data.squeeze()
-          break
+    if os.path.isfile(dflcice):
+      with xarray.open_dataset(dflcice) as dcice:
+        for varnm in ['aice_h', 'aice_d']:
+          if varnm in dcice:
+            AA = dcice[varnm].data.squeeze()
+            break
+        else:
+          raise KeyError(f"No aice_h or aice_d in {dflcice}")
+
+      if iconc_ref == 'nsidc':
+        AI = read_nsidc(regn, dnmb)
+      elif iconc_ref == 'amsr2':
+        AI = read_amsr2(regn, dnmb)
       else:
-        raise KeyError(f"No aice_h or aice_d in {dflcice}")
+        raise RuntimeError(f"Unrecognized reference iconc {iconc_ref}")
 
-    if iconc_ref == 'nsidc':
-      AI = read_nsidc(regn, dnmb)
-    elif iconc_ref == 'amsr2':
-      AI = read_amsr2(regn, dnmb)
-    else:
-      raise RuntimeError(f"Unrecognized reference iconc {iconc_ref}")
+      AA = np.where(RMsk == 0, np.nan, AA)
+      AI = np.where(RMsk == 0, np.nan, AI)
+      rmse_mo = rmse2d(AA, AI)
 
-    AA = np.where(RMsk == 0, np.nan, AA)
-    AI = np.where(RMsk == 0, np.nan, AI)
-    rmse_mo = rmse2d(AA, AI)
+      irec += 1
+      if track_prst:
+        if Aprst is  None:
+          Aprst = AA.copy()
+          iprst += 1
+        rmse_prst = rmse2d(Aprst, AI)
+        print(f"RMSE={rmse_mo:.3f}  RMSE_prst={rmse_prst:.3f}")
+        RMSEp[irec,iprst] = rmse_prst
+      else:
+        print(f"RMSE={rmse_mo:.3f}")
 
-    irec += 1
-    if track_prst:
-      if Aprst is  None:
-        Aprst = AA.copy()
-        iprst += 1
-      rmse_prst = rmse2d(Aprst, AI)
-      print(f"RMSE={rmse_mo:.3f}  RMSE_prst={rmse_prst:.3f}")
-      RMSEp[irec,iprst] = rmse_prst
-    else:
-      print(f"RMSE={rmse_mo:.3f}")
-
-    RMSE[irec,iens] = rmse_mo
+      RMSE[irec,iens] = rmse_mo
+    else:  
+      # Missing file or not finished run but not at the beginning
+      if irec < 2:
+        raise FileNotFoundError(f"Missing file: {dflcice}")
+    
+      irec += 1
+      RMSE[irec, iens] = np.nan
+   
 
   Aprst = None
   
@@ -361,7 +367,7 @@ for iens in range(nexpts):
   clr0  = CLRS[iens,:]
   #line_lbl = mgfscice.sfs_tests_info(enmb)
   line_lbl = EXPTS[f"{enmb:02d}"][0] 
-  ln1, = ax1.plot(XT,rmse0, '.-', linewidth=2, color=clr0, label=line_lbl)
+  ln1, = ax1.plot(XT,rmse0, '-', linewidth=2, color=clr0, label=line_lbl)
   LNS.append(ln1)
 
 if nprst > 0:

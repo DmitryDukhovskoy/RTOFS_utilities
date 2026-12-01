@@ -68,7 +68,6 @@ importlib.reload(mc6util)
 yrR = mmR = ddR = hrR = None
 yrN = mmN = ddN = hrN = None
 
-# Current code assumes 1 MOM restart file
 # No date / time change 
 # YAML is used if input file name or vartmp is None
 #flmom_in = '20240701.000000.MOM.res.nc'  # MOM restart file or specify in YAML 
@@ -76,6 +75,11 @@ flrst_out = None        # MOM modified restart
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--flmom_in", help=f"MOM6 rest file name, original")
+parser.add_argument(
+  "--pthcice_in", 
+  help=f"CICE6 restart directory with restart file to use for SST correction",
+  required=True
+)
 parser.add_argument("--flice", help="CICE6 restart file to use for MOM6 surf T", required=True)
 parser.add_argument("--rdate_out", help="Restart date for modified MOM6 restart", required=True)
 parser.add_argument(
@@ -90,7 +94,6 @@ parser.add_argument(
   default=0,
   type=int
 )   
-
 args = parser.parse_args()
 
 flmom_in   = args.flmom_in if args.flmom_in else None 
@@ -98,7 +101,7 @@ fyaml      = args.fyaml
 flrst_cice = args.flice
 rdate_out  = args.rdate_out
 fill_btm   = args.fill_btm == 1
-
+pthcice_in  = args.pthcice_in
 
 def drho_lrdpth(ilr, S3d, T3d, aice, puny, HH, lrdpth_in):
   rho1 = msws.sw_dens0(S3d[ilr,:,:], T3d[ilr,:,:])
@@ -279,6 +282,8 @@ pthrest_out = config_rest["mom6_paths"]["pth_out"]
 if pthrest_out is None:
   pthrest_out = pthrest_in 
 
+os.makedirs(pthrest_out, exist_ok=True)
+
 # Get MOM6 grid
 pthgrid = config_rest["mom6_paths"]["pth_grid"]
 dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
@@ -298,8 +303,11 @@ LON, LAT = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
 puny      = 1.e-11
 
 # CICE6 restart file:
-pthcice_in = config_rest["cice_paths"]["pth_out"]
+#pthcice_in = config_rest["cice_paths"]["pth_out"]
 dflcice = os.path.join(pthcice_in, flrst_cice)
+print(f"SST correction: using cice6 restart\n {dflcice}")
+assert os.path.isfile(dflcice), f"Not found: {dflcice}"
+
 with xarray.open_dataset(dflcice) as ds_ice:
   aicen = ds_ice["aicen"].data  # partial ice area by cats
 

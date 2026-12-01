@@ -48,6 +48,7 @@ from mod_utils_fig import bottom_text, colorbar_horiz
 import mod_time as mtime
 import mod_mom6 as mmom6
 import mod_ml_emulator as mml
+importlib.reload(mml)
 
 # See config_ML.yaml for more info about the models
 #    Random Forest (all 1993-2025):

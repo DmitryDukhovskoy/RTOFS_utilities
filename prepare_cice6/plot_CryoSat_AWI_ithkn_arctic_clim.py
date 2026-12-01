@@ -146,13 +146,13 @@ sttl = f"{field_name} AWI monthly clim MM={MM:02d}"
 ax1.set_title(sttl)
 
 ax2 = fig1.add_axes([0.9,0.1,0.015,0.8])
-clb = plt.colorbar(img, cax=ax2, orientation='vertical', extend='both')
+clb = plt.colorbar(img, cax=ax2, orientation='vertical', extend='max')
 
 ax2.yaxis.set_ticks(list(np.linspace(rmin,rmax,11)))
 ax2.set_yticklabels(ax2.get_yticks())
 ticklabs = clb.ax.get_yticklabels()
 #  clb.ax.set_yticklabels(ticklabs,fontsize=10)
-clb.ax.set_yticklabels(["{:.2f}".format(i) for i in clb.get_ticks()], fontsize=10)
+clb.ax.set_yticklabels(["{:.1f}".format(i) for i in clb.get_ticks()], fontsize=12)
 clb.ax.tick_params(direction='in', length=10)
 
 

@@ -130,7 +130,7 @@ cntr_clr = [0.9,0.,1]
 
 sttl = f"ithkn GFSv{gfsv} init {init_date}, lead time={fday:02d} days\n {YR}/{MM:02d}/{DD:02d}"
 
-sinfo = 'daily average surface albedo from CICE6\n'
+sinfo = 'daily average ice thickness from CICE6\n'
 sinfo = sinfo + dflice
 
 plt.ion()

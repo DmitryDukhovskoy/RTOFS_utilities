@@ -193,7 +193,8 @@ def insert_iconc_ithkn(regn_wrk, ds_out, config_rest, HH, LAT, LON, dnmbR, dnmbN
     RMsk[LAT < 50.] = 0  
 
   if ins_iconc:
-    dfliconc = yaml_path(config_rest["target_paths"]["ice_conc"], **fmt)
+    #dfliconc = yaml_path(config_rest["target_paths"]["ice_conc"], **fmt)
+    dfliconc = yaml_path(config_rest["target_paths"][f"iconc_{regn_wrk}"], **fmt)
     print(f'Loading target ice conc {dfliconc}')
     with xarray.open_dataset(dfliconc) as dsint:
       AICEint = dsint['ice_conc'].isel(time=ddN-1).squeeze()
@@ -588,14 +589,14 @@ def main():
   parser.add_argument("--flrst_in", help="rest file in", required=True, type=str)
   parser.add_argument("--pth_out", help="output restart directory where new file be dumped", required=True, type=str)
   parser.add_argument("--flrst_out", help="new rest file", required=True, type=str)
-  parser.add_argument("--regn", help=f"where iconc incerted", 
+  parser.add_argument("--regn", help=f"where iconc inserted", 
                       choices=['north','south','global'], 
                       required=True, type=str)
   parser.add_argument("--fyaml", help="YAML with paths for input/output directories filenames, dates",
                       type=str, required=True)
   args = parser.parse_args()
 
-  ins_ithkn      = bool(args.ithkn)
+  ins_ithkn     = bool(args.ithkn)
   ins_iconc     = bool(args.iconc)
   flrst_in      = args.flrst_in  
   flrst_out     = args.flrst_out 
@@ -654,9 +655,8 @@ def main():
   with xarray.open_dataset(dftopo_mom) as dstopo:
     HH = dstopo['depth'].data.squeeze()
 
-  HH = np.where(HH < 1.e-20, np.nan, HH)
-  HH = -HH
-  HH = np.where(np.isnan(HH), 1., HH)
+  if np.nanmin(HH) >= 0.:
+    HH = np.where(HH < 1.e-20, 1., -HH)
   jdm, idm = HH.shape
 
   LON, LAT = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')

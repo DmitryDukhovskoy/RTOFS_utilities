@@ -67,59 +67,6 @@ import mod_mom6 as mmom6
 import mod_sis2_relax as msisrlx
 import mod_regmom as mrmom 
 
-
-parser = argparse.ArgumentParser()
-parser.add_argument("--regn", help="Region to process", choices=['north','south'],
-                    required=True, type=str)
-parser.add_argument("--rdate", help="Date of ithkn prediction YYYMMDD", type=int, required=True)
-parser.add_argument(
-  "--field",
-  help="Output field: ifdd (Freeze Degr. Days) or ihdd (Heat Degr. Days), or both",
-  choices=['ifdd','ihdd','all'],
-  required=True
-)
-parser.add_argument(
-  "--savenc", 
-  help="=1: save netcdf full grid, =0: save npy/npz only grid points within LMsk (default)",
-  choices=[0,1],
-  default=0,
-  type=int
-)
-parser.add_argument(
-  "--flipN", 
-  help="=1: Use flipped South-North GDAS grid to have North at the top, =0 - keep original GDAS grid",
-  default=1,
-  choices=[0,1],
-  type=int
-)
-args  = parser.parse_args()
-
-regn       = args.regn
-rdate      = args.rdate
-fld_name   = args.field.lower()
-save_nc    = args.savenc == 1
-flip_north = args.flipN == 1
-
-if fld_name == 'all':
-  save_ifdd = True
-  save_ihdd = True
-else:
-  save_ifdd = fld_name == 'ifdd'
-  save_ihdd = fld_name == 'ihdd'
-
-dnmbR = mtime.rdate2datenum(rdate)
-YRr, MMr, DDr = mtime.datevec(dnmbR)[:3]
-
-fyaml = "config_ML.yaml"
-with open(fyaml) as ff:
-  config_ml = safe_load(ff)
-
-pthdata   = config_ml["GDAS"]["pthdata"]  # root dir for processed data
-regn_lat0 = config_ml["regn"][regn]["lat_bnd"]
-dxy       = config_ml["params"]["dxy"]             # ice length scale
-Tfrz      = config_ml["params"]["Tfrz"]
-intgr_frz = config_ml["params"]["intgr_frz"]
-
 def gdas_t2m_file(config_ml, flip_north, dnmb):
   YR, MM, DD = mtime.datevec(dnmb)[:3]
 
@@ -178,56 +125,6 @@ def find_dates(dnmbS, dnmbE, config_ml, flip_north):
          
   return np.asarray(DNMB)
 
-# Dates to process:
-dnmbS = int(dnmbR - intgr_frz + 1)
-dnmbE = int(dnmbR)
-DNMB = np.arange(dnmbS, dnmbE+1)
-
-DNMB_data = find_dates(dnmbS, dnmbE, config_ml, flip_north)
-assert DNMB_data[0] <= DNMB[0], "Missing GDAS record before integration period"
-assert DNMB_data[-1] >= DNMB[-1], "Missing GDAS record after integration period"
-assert np.all(np.diff(DNMB_data) > 0), "DNMB_data must be strictly increasing"
-
-# Get MOM6 grid:
-pthgrid = config_ml["MOM6"]["pthgrid"]
-dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
-dftopo_mom = os.path.join(pthgrid, "ocean_topog.1440x1080.nc")
-     
-hlon, hlat = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
-  
-with xr.open_dataset(dftopo_mom) as dstopo:
-  HH = dstopo['depth'].data.squeeze()
-
-# Only for positive bottom depths:
-assert np.min(HH) >= 0, "Bottom depth expected > 0"  
-HH = np.where(HH < 1.e-20, np.nan, -HH)
-HH = np.where(np.isnan(HH), 1., HH)
-  
-jdm, idm = HH.shape
-LMsk = np.where(HH<0, 1, 0)
-    
-# Mask out not needed latitudes:
-if regn == 'south':
-  LMsk = np.where(hlat > regn_lat0, 0, LMsk)
-elif regn == 'north':
-  LMsk = np.where(hlat < regn_lat0, 0, LMsk)
-
-# Get gmapi 4 GDAS grid points for interpolation
-pthdata = config_ml["GDAS"]["pthdata"]
-pthdump = os.path.join(pthdata,'gmapi_mapping2mesh025')
-fgmapi = f'GDASatm_reggrid_to_mesh025_gmapi_1440x1080_{regn}.nc'
-dfgmapi = os.path.join(pthdump, fgmapi)
-print(f'Loading gmapi --> {dfgmapi}')
-
-with xr.open_dataset(dfgmapi) as dgmapi:
-  LON = dgmapi['longit'].values      # GDAS reg. grid
-  LAT = dgmapi['latit'].values       # GDAS reg. grid
-  IMOM = dgmapi['mom_indx'].data
-  JMOM = dgmapi['mom_jndx'].data
-  INDX = dgmapi['gmapi_i'].data
-  JNDX = dgmapi['gmapi_j'].data
-
-
 def debug_ifdd(ipp, Tsurf, hlat, hlon, SATprv, Tfrz, fld_pnts):
   """
   Debugging Intgr Freeze Dgr Days
@@ -246,7 +143,6 @@ def debug_ifdd(ipp, Tsurf, hlat, hlon, SATprv, Tfrz, fld_pnts):
   print(f"  ALL: Min / max T2m: {np.min(T2m_ij):.2f} / {np.max(T2m_ij):.2f}")
   print(f"  ALL: min/max IFDD: {np.min(fld_pnts):.1f} / {np.max(fld_pnts):.1f}")
 
-
 def debug_ihdd(ipp, Tsurf, hlat, hlon, SATprv, Tfrz, fld_pnts):
   """
   Debugging Intgr Heat Dgr Days
@@ -264,7 +160,6 @@ def debug_ihdd(ipp, Tsurf, hlat, hlon, SATprv, Tfrz, fld_pnts):
         f" IntgrHeat: {ihdd:.2f}")
   print(f"  ALL: Min / max T2m: {np.min(T2m_ij):.2f} / {np.max(T2m_ij):.2f}")
   print(f"  ALL: min/max IHDD: {np.min(fld_pnts):.1f} / {np.max(fld_pnts):.1f}")
-
 
 def write_nc(dfliceout, dnmbR, A2d, Tfrz, intgr_frz, fld_save):
   yr1, mm1, dd1 = mtime.datevec(dnmbR)[:3]
@@ -300,7 +195,6 @@ def write_nc(dfliceout, dnmbR, A2d, Tfrz, intgr_frz, fld_save):
                     
   print(f'Dumping interpolated {FLD} --> {dfliceout}')
   dset.to_netcdf(dfliceout, format='NETCDF4', engine='netcdf4')
- 
 
 def read_gdas_t2m(config_ml, flip_north, dnmb0):
   # Read GDAS daily T2m field for day dnmb0
@@ -310,6 +204,108 @@ def read_gdas_t2m(config_ml, flip_north, dnmb0):
   T2m_day = np.load(dflt2m)
 
   return T2m_day 
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--regn", help="Region to process", choices=['north','south'],
+                    required=True, type=str)
+parser.add_argument("--rdate", help="Date of ithkn prediction YYYMMDD", type=int, required=True)
+parser.add_argument(
+  "--field",
+  help="Output field: ifdd (Freeze Degr. Days) or ihdd (Heat Degr. Days), or both",
+  choices=['ifdd','ihdd','all'],
+  required=True
+)
+parser.add_argument(
+  "--savenc", 
+  help="=1: save netcdf full grid, =0: save npy/npz only grid points within LMsk (default)",
+  choices=[0,1],
+  default=0,
+  type=int
+)
+parser.add_argument(
+  "--flipN", 
+  help="=1: Use flipped South-North GDAS grid to have North at the top, =0 - keep original GDAS grid",
+  default=1,
+  choices=[0,1],
+  type=int
+)
+args  = parser.parse_args()
+
+regn       = args.regn
+rdate      = args.rdate
+fld_name   = args.field.lower()
+save_nc    = args.savenc == 1
+flip_north = args.flipN == 1
+
+if fld_name == 'all':
+  save_ifdd = True
+  save_ihdd = True
+else:
+  save_ifdd = fld_name == 'ifdd'
+  save_ihdd = fld_name == 'ihdd'
+
+dnmbR = mtime.rdate2datenum(rdate)
+YRr, MMr, DDr = mtime.datevec(dnmbR)[:3]
+
+fyaml = "config_ML.yaml"
+with open(fyaml) as ff:
+  config_ml = safe_load(ff)
+
+pthdata   = config_ml["GDAS"]["pthdata"]  # root dir for processed data
+regn_lat0 = config_ml["regn"][regn]["lat_bnd"]
+dxy       = config_ml["params"]["dxy"]             # ice length scale
+Tfrz      = config_ml["params"]["Tfrz"]
+intgr_frz = config_ml["params"]["intgr_frz"]
+
+# Dates to process:
+dnmbS = int(dnmbR - intgr_frz + 1)
+dnmbE = int(dnmbR)
+DNMB = np.arange(dnmbS, dnmbE+1)
+
+DNMB_data = find_dates(dnmbS, dnmbE, config_ml, flip_north)
+assert DNMB_data[0] <= DNMB[0], "Missing GDAS record before integration period"
+assert DNMB_data[-1] >= DNMB[-1], "Missing GDAS record after integration period"
+assert np.all(np.diff(DNMB_data) > 0), "DNMB_data must be strictly increasing"
+
+# Get MOM6 grid:
+pthgrid = config_ml["MOM6"]["pthgrid"]
+dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
+dftopo_mom = os.path.join(pthgrid, "ocean_topog.1440x1080.nc")
+     
+hlon, hlat = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
+  
+with xr.open_dataset(dftopo_mom) as dstopo:
+  HH = dstopo['depth'].data.squeeze()
+
+# Only for positive bottom depths:
+assert np.min(HH) >= 0, "Bottom depth expected > 0"  
+HH = np.where(HH < 1.e-20, 1., -HH)
+  
+jdm, idm = HH.shape
+LMsk = np.where(HH<0, 1, 0)
+    
+# Mask out not needed latitudes:
+if regn == 'south':
+  LMsk = np.where(hlat > regn_lat0, 0, LMsk)
+elif regn == 'north':
+  LMsk = np.where(hlat < regn_lat0, 0, LMsk)
+
+# Get gmapi 4 GDAS grid points for interpolation
+pthdata = config_ml["GDAS"]["pthdata"]
+pthdump = os.path.join(pthdata,'gmapi_mapping2mesh025')
+fgmapi = f'GDASatm_reggrid_to_mesh025_gmapi_1440x1080_{regn}.nc'
+dfgmapi = os.path.join(pthdump, fgmapi)
+print(f'Loading gmapi --> {dfgmapi}')
+
+with xr.open_dataset(dfgmapi) as dgmapi:
+  LON = dgmapi['longit'].values      # GDAS reg. grid
+  LAT = dgmapi['latit'].values       # GDAS reg. grid
+  IMOM = dgmapi['mom_indx'].data
+  JMOM = dgmapi['mom_jndx'].data
+  INDX = dgmapi['gmapi_i'].data
+  JNDX = dgmapi['gmapi_j'].data
+
 
 IFDD = None
 IHDD = None

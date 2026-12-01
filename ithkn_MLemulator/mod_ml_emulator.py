@@ -128,7 +128,10 @@ def construct_coord_sphere(hlon, hlat, IG, JG, nrecs, order_fast="time"):
 
   return Xcrd, Ycrd, Zcrd
 
-def construct_mean_ithkn(npnts, DNMB, dflmni, order_fast="time", Mavrg=3, fld='ithkm'):
+def construct_mean_ithkn(
+    npnts, DNMB, dflmni, order_fast="time", 
+    Mavrg=3, fld='ithkm', dflmni_fill=None
+):
   """
     Construct a predictor from monthly mean ice thickness (or ice volume)
     for the specified dates.
@@ -142,23 +145,68 @@ def construct_mean_ithkn(npnts, DNMB, dflmni, order_fast="time", Mavrg=3, fld='i
     For the beginning of the record (1993), where fewer than Mavrg previous
     months are available, average over all available previous months.
 
+    For current year, mean values may be missing: use previous year as a fallback 
+    Missing monthly records in dflmni can be filled using dflmni_fill.
+    Records in dflmni take precedence over records in dflmni_fill.
+
     npnts = number of grid points used for creating stat model
     DNMB  = 1D array of date numbers for stat. model
     dflmni = path/file.npz with numpy arrays of monthly mean spatially averaged  ice statistics
   """
-  # Read saved monthly ice volume and ice mean thkn:
-  print(f"Loading ice vol and mean ice thickness --> {dflmni}")
-  data = np.load(dflmni)
-  if fld == 'ithkm':
-    ITHK = data['ITHKM']
-  elif fld == 'ivol':
-    ITHK = data['IVOL']
-  else:
-    raise ValueError(
-      f"Unsupported field '{fld}'. Expected 'ithkm' or 'ivol'."
+
+  def load_ice_data(filename):
+    print(f"Loading ice data --> {filename}")
+    with np.load(filename) as data:
+      if fld == 'ithkm':
+        ITHK = data['ITHKM']
+      elif fld == 'ivol':
+        ITHK = data['IVOL']
+      else:
+        raise ValueError(
+          f"Unsupported field '{fld}'. Expected 'ithkm' or 'ivol'."
+        )
+
+      DNMB_mo = data['DNMB']
+
+    return DNMB_mo, ITHK
+
+  # Load primary data
+  DNMB_mo, ITHK = load_ice_data(dflmni)
+
+  # Optionally fill missing months from another file
+  if dflmni_fill is not None:
+    DNMB_fill, ITHK_fill = load_ice_data(dflmni_fill)
+
+    # Identify invalid dates (zero or NaN either in time or data)
+    invalid = (
+        (~np.isfinite(DNMB_mo)) |
+        (DNMB_mo == 0) |
+        (~np.all(np.isfinite(ITHK), axis=tuple(range(1, ITHK.ndim))))
     )
 
-  DNMB_mo = data['DNMB']  # monthly date stamps
+    # Find corresponding month in fallback data
+    DVM_fill = mtime.datevec2D(DNMB_fill)[:, :3]
+
+    yr0, mstart = mtime.datevec(DNMB_mo[0])[:2]
+    for i in np.where(invalid)[0]:
+      # Determine expected year/month from the record position
+      # Assumes monthly records are consecutive and start in month=mstarty
+      month_index = (mstart - 1) + i
+      yr = yr0 + month_index // 12
+      mm0 = month_index % 12 + 1
+
+      indx = np.where((DVM_fill[:, 0] == yr0 - 1) & (DVM_fill[:, 1] == mm0))[0]
+      assert len(indx) == 1, f"Missing fallback record for {yr0-1}/{mm0:02d}"
+      indx = indx[0]
+
+      # Replace invalid record
+      DV = DVM_fill[indx]
+      DNMB_mo[i] = mtime.datenum([yr0, mm0, DV[2]])
+      ITHK[i] = ITHK_fill[indx]
+
+      print(f"Mean ice thickn: replacing missing {yr0}/{mm0:02d} with {DV[0]}/{DV[1]:02d}")
+
+
   DVM = mtime.datevec2D(DNMB_mo)[:,:3]
   ITHKN_comb = np.zeros((len(DNMB)))*np.nan   # array of combined mean ice thickness, averaged over Mavrg
   for irec, dnmb0 in enumerate(DNMB):
@@ -190,7 +238,7 @@ def construct_mean_ithkn(npnts, DNMB, dflmni, order_fast="time", Mavrg=3, fld='i
   elif order_fast == "coord":
     ITHKN_crd = np.repeat(ITHKN_comb, npnts)
   else:
-    raise ValueError(f"Unknown order: {order}")
+    raise ValueError(f"Unknown order: {order_fast}")
 
   return ITHKN_crd
 
@@ -536,22 +584,31 @@ def construct_predictors_day(
     )
     raw['btmtopo'] = Btopo
 
-  # Mean ice thickness over ice area during previous N months:
-  # The predictor accounts for the long-term trend in ice thicknesses
-  # Check Mavrg - should match train_linregr_ithkn.py
-  # Interannual trend: mean ice thickness previous N months
-  # Use GLORYS mean ice thicknesses (prepared on PPAN), SOCA ithkn is unrealistically thin
-  # which results in very biased ice thickness prediction
   if 'mnithkn' in PRED_NAMES:
+    # Mean ice thickness over ice area during previous N months:
+    # The predictor accounts for the long-term trend in ice thicknesses
+    # Check Mavrg - should match train_linregr_ithkn.py
+    # Interannual trend: mean ice thickness previous N months
+    # Use GLORYS mean ice thicknesses (prepared on PPAN), SOCA ithkn is unrealistically thin
+    # which results in very biased ice thickness prediction
+
     pthglr = MLYAML["PRED"]["pthglr"]
     if YR0 < 2026:
       fltmp = f"GLORYS_monthly_icevol_ithknmn_{regn}_1993_2025.npz"
+      dflmni = os.path.join(pthglr, fltmp)
+      assert os.path.isfile(dflmni), f"File is missing: {dflmni}"
+      mnithkn = construct_mean_ithkn(len(IG), DNMB, dflmni, order_fast=order_fast, Mavrg=Mavrg)
     elif YR0 == 2026: 
-      fltmp = f"GLORYS_monthly_icevol_ithknmn_{regn}_{YR0}_{YR0}.npz"
+      flfill = f"GLORYS_monthly_icevol_ithknmn_{regn}_1993_2025.npz"
+      dfill = os.path.join(pthglr, flfill)
+      assert os.path.isfile(dfill), f"Fallback Mean ice thickness File is missing: {dfill}"
 
-    dflmni = os.path.join(pthglr, fltmp)
-    assert os.path.isfile(dflmni), f"File is missing: {dflmni}"
-    mnithkn = construct_mean_ithkn(len(IG), DNMB, dflmni, order_fast=order_fast, Mavrg=Mavrg)
+      fltmp = f"GLORYS_monthly_icevol_ithknmn_{regn}_{YR0}_{YR0}.npz"
+      dflmni = os.path.join(pthglr, fltmp)
+      assert os.path.isfile(dflmni), f"Mean ice thickness File is missing: {dflmni}"
+
+      mnithkn = construct_mean_ithkn(len(IG), DNMB, dflmni, order_fast=order_fast, 
+                                     Mavrg=Mavrg, dflmni_fill=dfill)
       
     raw['mnithkn'] = mnithkn
       

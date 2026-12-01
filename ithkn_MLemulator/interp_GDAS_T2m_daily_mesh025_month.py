@@ -155,9 +155,7 @@ hlon, hlat = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
 with xr.open_dataset(dftopo_mom) as dstopo:
   HH = dstopo['depth'].data.squeeze()
   
-HH = np.where(HH < 1.e-20, np.nan, HH)
-HH = -HH
-HH = np.where(np.isnan(HH), 1., HH)
+HH = np.where(HH < 1.e-20, 1., -HH)
   
 jdm, idm = HH.shape
 LMsk = np.where(HH<0, 1, 0)

@@ -55,10 +55,10 @@ rest_names:
   flrst_tmp: "cice_restart.YYYYMMDD.HH"
 
 mom6_names:
-#  flmom_in: MOM6 restart file name, e.g.: 20240701.000000.MOM.res.nc
-# varnm_temp - 3D temp  var name in the MOM restart if not "Temp","temp"
-# varnm_intrf: - interface depth, var. name in restart, can be "eta" - intrf depths, or "h" - lr thicknesses
-# varnm_sal  - 3D sal field
+  #  flmom_in: MOM6 restart file name, e.g.: 20240701.000000.MOM.res.nc
+  # varnm_temp - 3D temp  var name in the MOM restart if not "Temp","temp"
+  # varnm_intrf: - interface depth, var. name in restart, can be "eta" - intrf depths, or "h" - lr thicknesses
+  # varnm_sal  - 3D sal field
   rhr_in      :   ~
   flrst_in    : "20250101.210000.MOM.res.nc"
   varnm_temp  : "Temp"
@@ -70,8 +70,12 @@ grid_topo:
   pthdata: '/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/data'
 
 target_paths:
-# Target fields directories and filenames to use in the IC
-  ice_conc:
+  # Target fields directories and filenames to use in the IC
+  iconc_north:
+    path: ~
+    file: ~
+
+  iconc_south:
     path: ~
     file: ~
 

@@ -53,8 +53,10 @@ importlib.reload(mc6util)
 # YAML is used if input file name or vartmp is None
 #flmom_in = '20240701.000000.MOM.res.nc'  # MOM restart file or specify in YAML 
 #flmom_in = '20240701.000000.MOM.res.iconc.nc'  # MOM restart file or specify in YAML 
-pthrest_in = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ocean'
-flmom_in = '20250701.000000.MOM.res.nc'
+#pthrest_in = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ocean'
+pthrest_in = "/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ocean/ocean_res.20250401"
+flmom_in = "20250330.210000.MOM.res.cntrl.20250401.Tfrz.nc"
+flmom_in = "20250330.210000.MOM.res.nc"
 
 #pthrest_in = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ocean/mom6_Tfrz_ML_GDAS'
 #flmom_in = 'gdas.t18z.inst.f006.snphys.20250701.Tfrz.nc'
@@ -62,8 +64,13 @@ flmom_in = '20250701.000000.MOM.res.nc'
 #flmom_in = 'gdas.t18z.inst.f006.nc'
 
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--regn", help="Region to plot", choices=['north','south'], required=True)
+args = parser.parse_args()
+
+regn = args.regn
+
 fyaml = 'cice6rest_files_SFS.yaml'
-vartmp = 'Temp'      # variable name in the restart file
 
 # 3D fields to check in restart file:
 #varlr  = 'eta'   # interface depth
@@ -74,14 +81,6 @@ VARS = ['u','v','h','Salt','Temp']
 print(f"Reading YAML with restart info: {fyaml}\n")
 with open(fyaml) as ff:
   config_rest = safe_load(ff)
-
-if vartmp is None:
-  vartmp = config_rest["mom6_names"]["vartmp_temp"]
-  assert vartmp is not None, "vartmp is not provided"
-
-if flmom_in is None:
-  flmom_in = config_rest["mom6_names"]["flmom_in"]
-  assert flmom_in is not None, "flmom_in is not provided"
 
 
 # MOM restart path: input and output restart dir
@@ -112,8 +111,17 @@ print(f"Reading restart: {dflmom_in}")
 FLD3D = []
 with xr.open_dataset(dflmom_in, decode_times=False) as ds_in: 
   for varnm in VARS:
-    A3d = ds_in[varnm].values.squeeze()
-    FLD3D.append(A3d)
+    if varnm in ds_in:
+      A3d = ds_in[varnm].values.squeeze()
+      FLD3D.append(A3d)
+    else:
+      print(f"\n ====     Variable {varnm} is not in {dflmom_in} ====== \n")
+      FLD3D.append(np.empty((jdm, idm)))
+
+    if varnm == "Temp":
+      T3d = A3d.copy()
+    elif varnm == "Salt":
+      S3d = A3d.copy()
 
 #ds_in.close()
 
@@ -142,7 +150,7 @@ for icc, varnm in enumerate(VARS):
 
 
 
-f_chck = False
+f_chck = True
 if f_chck:
   import mod_colormaps as mclrmps
   
@@ -163,18 +171,23 @@ if f_chck:
   clrmp = mclrmps.colormap_warm(clrS=[1,1,1])
   rmin = 0
   rmax = 1.8
-  
+ 
+
+  # Compute freezing T:
+  S2d = S3d[0,:,:].squeeze().copy()
+  LMsk = HH >= 0.
+  Tfrz = msws.freezing_temp_linear(S2d,0)
+
+
+  T2d_new = T3d[0]
+ 
   #dltT = T2d_new - T3d_new[0,:,:]
   dltT = T2d_new - Tfrz
-  dltT = T3d_new[0,:,:] - Tfrz
-  dltT = Tfrz_new - Tfrz
 
   dltT[HH>=0] = np.nan
   clrmp.set_under([0.9,0.0,0.9])
 
   clrmp.set_bad(color=[0.1, 0.1, 0.1])
-
-  regn = 'north'
 
   if regn == 'south':
     m = Basemap(projection='spstere',boundinglat=-55,lon_0=180,resolution='l')
@@ -190,7 +203,7 @@ if f_chck:
 
   xh, yh = m(hlon,hlat)
 
-  sttl = f'{flmom_in}, MOM6 sst - Tfrz\nCICE6 rest: {flrst_cice}'
+  sttl = f'{flmom_in}, MOM6 sst - Tfrz\nCICE6 rest: {flmom_in}'
 
   fig1 = plt.figure(1,figsize=(9,9))
   plt.clf()
@@ -202,7 +215,7 @@ if f_chck:
   #img = ax1.pcolormesh(xh, yh, aice, cmap=clrmp, vmin=rmin, vmax=rmax, shading='auto')
   #img = ax1.pcolormesh(xh, yh, Tfrz, cmap=clrmp, vmin=rmin, vmax=rmax, shading='auto')
   img = ax1.pcolormesh(xh, yh, dltT, cmap=clrmp, vmin=rmin, vmax=rmax, shading='auto')
-  ax1.contour(xh, yh, aice, [0.15], linestyles='solid', colors=[(0.2,1,0.8)], linewidths=1)
+  #ax1.contour(xh, yh, aice, [0.15], linestyles='solid', colors=[(0.2,1,0.8)], linewidths=1)
 
   ax1.set_title(sttl)
 
@@ -221,53 +234,6 @@ if f_chck:
   clb.ax.tick_params(direction='in', length=12)
 
 
-  btx = 'correct_surfT_mom6_restart.py'
+  btx = "check_mom6_restart.py"
   bottom_text(btx, pos=[0.2, 0.01])
-
-
-  # ======= DEBUG =======
-  with xr.open_dataset(dflmom_in, decode_times=False) as ds_in:
-    lrh = ds_in["h"].values.squeeze()
-    if "ave_ssh" in ds_in:
-      ssh = ds_in["ave_ssh"].values.squeeze()
-    else:
-      ssh = ds_in["sfc"].values.squeeze()
-    U = ds_in["u"].values.squeeze()
-    T = ds_in["Temp"].values.squeeze()
-    S = ds_in["Salt"].values.squeeze()
-
-  # Deep
-  i0 = 500
-  j0 = 1050
-  
-  # Shallow:
-  i0=261
-  j0=958
-
-  kdm = lrh.shape[0]
-  dLr = lrh[:,j0,i0]
-  temp = T[:,j0,i0]
-  sal = S[:,j0,i0] 
-
-  zz = np.zeros((kdm+1))
-  zm = np.zeros((kdm))
-  zz[0] = ssh[j0,i0]
-  zz[1:] = zz[0] - np.cumsum(dLr)
-  zm = zz[:kdm] - dLr/2
-
-  for kk in range(kdm):
-      print(f"lrh: {dLr[kk]:.7f} u: {U[kk,j0,i0]:.7f}")
-
-  print(f"Sum lr thkn: {np.nansum(-lrh[:,j0,i0]):.7f}, btm depth: {HH[j0,i0]:.7f}, ssh={ssh[j0,i0]:.7f}")
-  #print(f"Sum lr thkn + ssh = {(np.nansum(-lrh[:,j0,i0]) + ssh[j0,i0]):.7f}")
-
-  plt.clf()
-  ax1 = plt.axes([0.08, 0.1, 0.4, 0.8])
-  ax1.plot(temp, zm, '.-')
-  
-  ax2 = plt.axes([0.5, 0.1, 0.4, 0.8])
-  ax2.plot(sal, zm, '.-')
-  
-
-
 

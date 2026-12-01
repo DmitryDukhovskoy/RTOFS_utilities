@@ -2,42 +2,73 @@
 Functions computing calendar days, time conversions 
 """
 import datetime
+import calendar
 import time
 import numpy as np
 
-def datenum(ldate0, ldate_ref=None):
+def datenum(ldate0, ldate_ref=None, truncate_lastday=True, verbose=False):
   """
   Compute the date number relative to a reference date.
+    ldate0 : list or tuple
+        Current date/time as [YR, MM, DD],
+        [YR, MM, DD, HR], or [YR, MM, DD, HR, MN].
 
-  Input:
-  ldate0 : list or tuple
-      Current date/time as [YY, MM, DD], [YY, MM, DD, HR],
-      or [YY, MM, DD, HR, MN].
-  ldate_ref : list or tuple, optional
-      Reference date/time in the same format as `ldate0`.
-      If not provided, [1, 1, 1, 0, 0] is used.
+    ldate_ref : list or tuple, optional
+        Reference date/time in the same format.
+        Default: [1, 1, 1, 0, 0].
+
+    truncate_lastday : bool
+        If DD exceeds the last day of the month,
+        truncate to the last day if True; otherwise raise ValueError.
 
   Output:
-  dnmb : float
-      Number of days relative to the reference date, with 1.0
-      assigned to the reference date/time.
-
-  Note: reference date number = 1, some conventions = 0
-  For example, datenum([1, 1, 1]) returns 1.0.
+        Number of days relative to the reference date,
+        with 1.0 assigned to the reference date/time.
   """
+
   if ldate_ref is None:
-      ldate_ref = [1, 1, 1, 0, 0]
+    ldate_ref = [1, 1, 1, 0, 0]
 
-  # Fill missing time components with zero.
-  ldate0 = list(ldate0) + [0] * (5 - len(ldate0))
-  ldate_ref = list(ldate_ref) + [0] * (5 - len(ldate_ref))
+  def validate_date(ldate, name):
+    if not 3 <= len(ldate) <= 5:
+      raise ValueError(
+          f"{name} must contain 3 to 5 elements."
+      )
 
-  YR, MM, DD, HR, MN = [int(x) for x in ldate0[:5]]
-  YRr, MMr, DDr, HRr, MNr = [int(x) for x in ldate_ref[:5]]
+    values = [int(x) for x in ldate]
+    values += [0] * (5 - len(values))
 
-  # Create datetime objects
-  time0 = datetime.datetime(YR, MM, DD, HR, MN)
-  timeR = datetime.datetime(YRr, MMr, DDr, HRr, MNr)
+    YR, MM, DD, HR, MN = values
+
+    if not 1 <= MM <= 12:
+      raise ValueError(f"Invalid month={MM} in {name}.")
+
+    if DD < 1:
+      raise ValueError(f"Invalid day={DD} in {name}.")
+
+    last_day = calendar.monthrange(YR, MM)[1]
+
+    if DD > last_day:
+      if truncate_lastday:
+        if verbose:
+          print(
+            f"WARNING: Invalid day={DD} for "
+            f"month={MM}, year={YR}.\n"
+            f"         Truncating to "
+            f"{last_day}/{MM}/{YR}"
+          )
+        DD = last_day
+      else:
+        raise ValueError(
+          f"Invalid day={DD} for month={MM}, "
+          f"year={YR}. Maximum day is {last_day}."
+        )
+
+    return datetime.datetime(YR, MM, DD, HR, MN)
+
+  # Validate dates
+  time0 = validate_date(ldate0, "ldate0")
+  timeR = validate_date(ldate_ref, "ldate_ref")
 
   # Elapsed time in days
   elapsed_days = (time0 - timeR).total_seconds() / 86400.0
@@ -45,7 +76,7 @@ def datenum(ldate0, ldate_ref=None):
   # MATLAB-style datenum
   dnmb = elapsed_days + 1.0
 
-  if HR == 0 and MN == 0:
+  if time0.hour == 0 and time0.minute == 0:
     dnmb = int(dnmb)
 
   return dnmb
@@ -267,7 +298,7 @@ def rdate2datenum(rdate_inp):
       DD = int(rdate[6:8])
       HR = int(rdate[8:10])
     else:
-      raise ValueError(f"Unsupported date format: {rd} "
+      raise ValueError(f"Unsupported date format: {rdate} "
                         "must be YYYYMMDD or YYYYMMDDhh")
 
     dnmb = datenum([YR,MM,DD,HR])
@@ -329,6 +360,10 @@ def datevec(dnmb, ldate_ref=None, round_hrs=False):
 
   if not (isinstance(dnmb, int) or isinstance(dnmb, float)):
     raise Exception('dnmb should be int or float, for array use datevec2D')
+
+  # Cannot have dnmb=0
+  if dnmb <= 0:
+    raise ValueError(f"Invalid date number: dnmb={dnmb}")
 
   YRr, MMr, DDr = ldate_ref[:3]
 
@@ -413,6 +448,10 @@ def datevec2D(DNMB0,ldate_ref=[1,1,1]):
     else:
       HR = int(np.floor(dfrct*24.))
       MN = int(np.floor(dfrct*1440.-HR*60.))
+
+    # Cannot have dnmb=0
+    if dnmb <= 0:
+      raise ValueError(f"Invalid date number: dnmb={dnmb}")
 
     ndays = int(np.floor(dnmb))-1
     time0 = timeR+datetime.timedelta(days=ndays, seconds=(HR*3600 + MN*60))
@@ -544,7 +583,7 @@ def datestr(dnmb,ldate_ref=[1,1,1], show_hr=True):
   return DSTR
 
 
-def dnumb2rdate(dnmb, ihours=True):
+def dnumb2rdate(dnmb, ihours=False):
   """
   Convert mat-type date number to rtofs date string
   YYYYMMDD or YYYYMMDDHR if ihours

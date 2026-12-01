@@ -48,10 +48,14 @@ regn = 'north'
 #flrst ='cice_RTOFSres.20250704.00.iconc_ithkn.nc'
 #flrst = '20260422.030000.analysis.cice_model.res.nc'  # SOCA file from Anna
 #flrst = 'rtofs_glo.20001216_00000.restart_cice.nc'
-flrst = 'cice_restart.20250101.00.ithkn.hsnow.snphys.nc'  # ML ice thickness based on GDAS
+#flrst = 'cice_restart.20250101.00.ithkn.hsnow.snphys.nc'  # ML ice thickness based on GDAS
 #flrst = '20250701.030000.cice_model.res.nc'  # GDAS field
+#flrst = '20261015.030000.cice_model.res.nc'
+flrst = 'cice_restart.20261015.00.ithkn.hsnow.snphys.nc'
 
-pthrest = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ice/cice6_global_MLithkn_GDAS/'
+
+#pthrest = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ice/cice6_global_MLithkn_GDAS/'
+pthrest = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ice/ice.20261015'
 #pthrest = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/GFSv17/ice.20250701'  # GDAS
 # ithkn - mean ice thkn per m2 of grid cell area
 # ithkn_ice - mean ice thkn per m2 of ice area

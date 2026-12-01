@@ -120,7 +120,8 @@ clrmp = colors.Normalize(rmin, rmax)
 
 plt.ion()
 
-fig1 = plt.figure(1, figsize=(9, 9))
+# Higher resolution:
+fig1 = plt.figure(1, figsize=(11, 11))
 plt.clf()
 
 ax1 = plt.axes([0.1, 0.15, 0.8, 0.8])
@@ -168,10 +169,13 @@ for irg in range(1,4):
 clb = colorbar_horiz(fig1, ax1, sc, rmin=rmin, rmax=rmax, extd='neither', cb_gap=0.07, decim=0)
 
 
-ax1.set_xlabel(r'$\nabla SSH$ ($\times 10^{-7}$ m/m)')
-ax1.set_ylabel('FWV (10$^3$ km$^3$)')
+ax1.set_xlabel(r'$\nabla SSH$ ($\times 10^{-7}$ m/m)', fontsize=10)
+ax1.set_ylabel('FWV (10$^3$ km$^3$)', fontsize=10)
+
+ax1.tick_params(axis='both', labelsize=16)
+
 ax1.grid(True)
-ax1.set_title(f"{flin} use deseas.={use_deseaz}")
+ax1.set_title(f"{flin} use deseas.={use_deseaz}\n")
 
 btx = 'fit_OLS_FWV_gradSSH_BG.py'
 bottom_text(btx, pos=[0.02, 0.02], fsz=8)

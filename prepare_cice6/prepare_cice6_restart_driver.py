@@ -1,6 +1,13 @@
 """
   Driver to prepare CICE6 restart for specified
   setup of initial conditions
+  Specified initial state variables are directly inserted into CICE6 restart fields:
+  - ice concentration
+  - ice thickness
+  - snow depth over sea ice
+  - add missing tracer variables to run CICE6 with snow ITD redistribution and snow physics
+
+  Any combination of this variables can be inserrted, e.g. ice thickness only. 
 
   Updated version:
   allows only ithkn insertion without iconc
@@ -150,8 +157,8 @@ rhr_in    = to_int_or_none(config_rest["restart_time"]["rhr_in"])
 # Original input restart
 # Where original CICE6 restart file is located:
 if enmb is None:
-  pthrst_in = config_rest["cice_paths"]["pth_in"]
-  flrst_in  = config_rest["rest_names"]["flrst_in"]
+  pthrst_in = config_rest["cice_paths"]["pth_in"].format(rdate=rdate_in)
+  flrst_in  = config_rest["rest_names"]["flrst_in"].format(rdate=rdate_in)
 else:
   pthrst_in = config_rest["cice_mem_paths"]["pth_in"].format(enmb=f"{enmb:03d}")
   flrst_in  = config_rest["rest_names"]["mem"]["flrst_in"]
@@ -185,7 +192,7 @@ if rhr_out is None:
 #pthrst_out = config_rest["cice_paths"]["pth_out"].format(regn=regn)
 #flrst_out  = config_rest["rest_names"]["flrst_out"]
 if enmb is None:
-  pthrst_out = config_rest["cice_paths"]["pth_out"]
+  pthrst_out = config_rest["cice_paths"]["pth_out"].format(rdate=rdate_out)
   flrst_out = config_rest["rest_names"]["flrst_out"]
 else:
   pthrst_out = config_rest["cice_mem_paths"]["pth_out"].format(enmb=f"{enmb:03d}")
@@ -228,7 +235,7 @@ print(
     f"(None means constructed from {fltmp_base}):\n"
     f"  {flrst_out_start}"
 )
-print(" ==== START INSERTION ====\n\n")
+print(" ==== START CICE6 IC UPDATE ====\n\n")
 
 
 # Insert ice concentration and ice thickness if requested:
@@ -361,6 +368,7 @@ if ins_sstmom:
     #"python", "nochange_surfT_mom6_debug.py",
     "python", "correct_surfT_mom6_restart.py",
     "--flmom_in", str(flmom_in),
+    "--pthcice_in", str(restart_in_dir),
     "--flice", str(restart_in_file),
     "--rdate_out", str(rdate_out),
     "--fyaml", str(fyaml)

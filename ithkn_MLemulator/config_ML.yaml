@@ -47,7 +47,8 @@ GDAS:
   pthgmapi: '/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/data/gmapi_mapping2mesh025'
   pthdaily: '/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/data/GDAS_T2m/glob/daily_gdas_grid/{YR}'
   pthit2m: '/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/data/GDAS_T2m/{regn}/{YR}'
-  pthsoca_ice: "/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/GFSv17/ice.{YR}{MM:02d}{DD:02d}"
+  #pthsoca_ice: "/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/GFSv17/ice.{YR}{MM:02d}{DD:02d}"
+  pthsoca_ice: "/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ice/ice.{YR}{MM:02d}{DD:02d}"
   flsoca_ice: "{YR}{MM:02d}{DD:02d}.030000.cice_model.res.nc"
   pthocean: "/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/GFSv17/ocean.{YR}{MM:02d}{DD:02d}"
   flocean: "gdas.t18z.inst.f006.nc"  
@@ -61,15 +62,15 @@ PRED:
   flifdd:    "IFDD_GDAS_{Ndays:03d}days_dxy{dxy:03d}_{rdate}_{regn}"
   flihdd:    "IHDD_GDAS_{Ndays:03d}days_dxy{dxy:03d}_{rdate}_{regn}"
   fldivui:   "divUice_CICE6_dxy{dxy:03d}_{rdate}_{regn}"
-  flmnice:   "CICE6_mean_icevol_ithkn_mnthly_{YR}"
   pthglr:    "/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/data/GLORYS_ithkn_interp_UFSmesh025"
+  flmnice:   "CICE6_mean_icevol_ithkn_mnthly_{YR}"
   pthsst:    "/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/GFSv17/ocean.{mom_rdate}"
   flsst:     "gdas.t{hr:02d}z.inst.f{fhr:03d}.nc"
-  pthiconc:  "/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/GFSv17/ice.{YR}{MM:02d}{DD:02d}"
+  pthiconc:  "/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ice/ice.{YR}{MM:02d}{DD:02d}"
   fliconc:   "{YR}{MM:02d}{DD:02d}.030000.cice_model.res.nc"
-  pthui:     "/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/GFSv17/ice.{YR}{MM:02d}{DD:02d}"
+  pthui:     "/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ice/ice.{YR}{MM:02d}{DD:02d}"
   flui:      "{YR}{MM:02d}{DD:02d}.030000.cice_model.res.nc"
-  pthit2m:   "/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/data/GDAS_T2m/{regn}/{YR}" 
+  pthit2m:   "/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/data/GDAS_T2m/{regn}/{YR}"
   flt2m:     "GDAS_t2m_interp_mesh025_1080x1440_{YR}{MM:02d}{DD:02d}_{regn}.nc"
   pthdump:   "/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/data/ML_emulator_ithkn/ithkn_predictions"
 

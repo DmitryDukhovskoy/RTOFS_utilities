@@ -71,7 +71,7 @@ parser.add_argument("--date", help=f"YYYYMMDD to plot", required=True, type=int)
 args = parser.parse_args()
 
 regn = args.regn if args.regn is not None else None
-date_plot = args.date if args.date else None
+date_plot = args.date 
 
 dnmb_req = mtime.dateint2datenum(date_plot)  # requested date numb
 YR, MM, DD = mtime.datevec(dnmb_req)[:3]
