@@ -233,7 +233,7 @@ def colormap_conc_blue():
   return CMP
 
 
-def colormap_ice_thkn():
+def colormap_ice_thkn(keep_clr1=True):
   """
    Prepare colormap for sea ice thickness
    Creates ListedColormap object
@@ -262,7 +262,8 @@ def colormap_ice_thkn():
   CLR = np.array(CLR)/255.
   CLR = smooth_colors(CLR, smooth_wnd=0.1, nsmooth=1)
 #  CLR = np.flip(CLR, axis=0)
-  CLR[0,:]=[1,1,1]  # keep white
+  if keep_clr1:
+    CLR[0,:]=[1,1,1]  # keep white
   CMP = create_colormap(CLR, 200)
   
   return CMP

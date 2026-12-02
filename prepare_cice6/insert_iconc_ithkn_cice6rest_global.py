@@ -1,19 +1,18 @@
 """
-  Insert ice concentration (sea ice partial area) and 
-  (optionally) ice thickness 
+  Updated version
+  Insert ice concentration (sea ice partial area) and / or 
+  ice thickness 
   into CICE6 aice fields 
-  Using NSIDC interpoalted fields for iconc
-  and CryoSat for ice thickness
+  The version allows insertion of ice thickness only
+  Using target interpoalted fields for iconc
+  and  ice thickness
 
   The insertion is performed for both Arctic and Antarctic or only one of these regions
-  older version: insert_iconc_ithkn_cice6_restart.py performs this for 1 region only
-
-  if ice thickness is opted out, this should be idential to
-  insert_iconc_cice6_restart.py
 
   See python/prepare_cice6/interp_NSIDC_iconc_mesh025.py
                     interp_CryoSat_ithkn_antarct_mesh025.py
 
+  author: Dmitry Dukhovskoy, NOAA NWS OMD 2026
 """
 import os
 import numpy as np
@@ -22,7 +21,6 @@ import sys
 import importlib
 import matplotlib
 import xarray
-from copy import copy
 import matplotlib.colors as colors
 from yaml import safe_load
 from mpl_toolkits.basemap import Basemap, cm
@@ -47,12 +45,8 @@ sys.path.extend([
 
 from mod_utils_fig import bottom_text
 import mod_time as mtime
-import mod_utils as mutil
 import mod_colormaps as mclrmps
-import mod_anls_seas as manseas
-import mod_utils_ob as mutob
 import mod_mom6 as mmom6
-import mod_misc1 as mmisc
 import mod_cice6_utils as mc6util
 importlib.reload(mc6util)
 
@@ -121,7 +115,6 @@ def check_print(aice, aicen_new, vicen_new, vsnon_new, ncat):
     print(f"         j={jmax}, i={imax}, max hsnow(n): {np.nanmax(hsno_n)}, "+\
           f"aice(n): {aice_n[jmax,imax]}, vsno(n): {vsno_n[jmax,imax]}")
 
-
   return
 
 def find_varnm(dflithkn, var_opt):
@@ -135,8 +128,26 @@ def find_varnm(dflithkn, var_opt):
 
   return
 
-def insert_iconc_ithkn(regn_wrk, ds_out, fyaml, node_nm, HH, LAT, LON, dnmbR, dnmbN,\
-                       ins_thkn, pthrest, flrst_in):
+def yaml_path(cfg, **fmt):
+  path = cfg["path"].format(**fmt)
+  file = cfg["file"].format(**fmt)
+  return os.path.join(path, file)
+
+def insert_iconc_ithkn(regn_wrk, ds_out, config_rest, HH, LAT, LON, dnmbR, dnmbN,\
+                       ins_ithkn, ins_iconc, pthrest, flrst_in):
+  """
+    regn_wrk - region name in this loop: north, south 
+    ds_out   - xarray data_set: empty or not if cycled over 2 regions
+    config_rest - YAML object with local directories, files, restart fields, etc.
+    HH          - topo array
+    LAT, LON    - long/ latit arrays
+    dnmbR       - input restart date datenumb format
+    dnmbN       - output restart date datenumb format
+    ins_ithkn    - flag: insert thickness
+    ins_iconc   - flag: insert iconc
+    flrst_in    - input restart file to be modified
+  """  
+ 
   # CICE parameters:
   puny      = 1.e-11
   c0        = 0.0
@@ -160,43 +171,70 @@ def insert_iconc_ithkn(regn_wrk, ds_out, fyaml, node_nm, HH, LAT, LON, dnmbR, dn
   # Restart time: in
   yrR,mmR,ddR,hrR = mtime.datevec(dnmbR, round_hrs=True)[:4]
   nsecR = hrR*3600
+  rdate_in = int(yrR*10000 + mmR*100 + ddR)
 
   # Restart time: out
   yrN, mmN, ddN, hrN = mtime.datevec(dnmbN, round_hrs=True)[:4]
   nsecN = hrN*3600
 
-  # Interpolated NSIDC ice conc:
+  fmt = {
+      "YR": yrN,
+      "MM": mmN,
+      "DD": ddN,
+      "rdate": rdate_in,
+      "regn": regn_wrk
+  }
+
+  # Interpolated ice conc:
   RMsk = np.where(HH>=0, 0, 1)
   if regn_wrk == 'south':
     RMsk[LAT > -60.] = 0
   elif regn_wrk == 'north':
     RMsk[LAT < 50.] = 0  
 
-  pthnsidc, fliconc = mc6util.pathfname_icesnow_mesh025(fyaml, node_nm, "iconc_NSIDC", \
-                                                        YR=yrN, MM=mmN, regn=regn_wrk)
-  dfliconc = os.path.join(pthnsidc,fliconc)
-  print(f'Loading interpolated ice conc {dfliconc}')
-  with xarray.open_dataset(dfliconc) as dsint:
-    AICEint = dsint['ice_conc'].isel(time=ddN-1).squeeze()
+  if ins_iconc:
+    dfliconc = yaml_path(config_rest["target_paths"]["ice_conc"], **fmt)
+    print(f'Loading target ice conc {dfliconc}')
+    with xarray.open_dataset(dfliconc) as dsint:
+      AICEint = dsint['ice_conc'].isel(time=ddN-1).squeeze()
 
-  AICEint = np.where(RMsk == 0, np.nan, AICEint)
+    AICEint = np.where(RMsk == 0, np.nan, AICEint)
+  else:
+    # No ice conc insertion:
+    AICEint = np.full_like(RMsk, np.nan, dtype=float)
 
+  # Read ice thickness data if thickness is inserted:
+  if ins_ithkn:
+    if regn_wrk == 'south':
+      dflithkn = yaml_path(config_rest["target_paths"]["ithkn_south"], **fmt)
+    elif regn_wrk == 'north':
+      dflithkn = yaml_path(config_rest["target_paths"]["ithkn_north"], **fmt)
 
-  # Read ice thickness data:
-  if ins_thkn:
+    #dflithkn = os.path.join(pthithkn,flithkn)
+
     var_opt = ['ice_thkn', 'ithkn', 'hi', 'ice_thickness']
-    pthithkn, flithkn = mc6util.pathfname_icesnow_mesh025(fyaml, node_nm, 'ithkn_clim', regn=regn_wrk)
-    dflithkn = os.path.join(pthithkn,flithkn)
-
     ithkn_varnm = find_varnm(dflithkn, var_opt)
     print(f"Reading ice thickn varnm='{ithkn_varnm}' for month {mmN} from {dflithkn}")
+
     with xarray.open_dataset(dflithkn) as ds_ithkn:
-      ITHKN = ds_ithkn[ithkn_varnm].isel(time=mmN-1).data
+      # Assume:
+      # ntimes = 1  -> single field
+      # ntimes = 12 -> monthly climatology
+
+      ntimes = ds_ithkn.sizes["time"]
+      if ntimes == 1:
+        ITHKN = ds_ithkn[ithkn_varnm].values.squeeze()
+      elif ntimes == 12:
+        ITHKN = ds_ithkn[ithkn_varnm].isel(time=mmN-1).values
+      else:
+        raise RuntimeError(f"Unexpected number of time levels: {ntimes}")
+
   else:
-    ITHKN = np.full_like(HH, np.nan)
+    # No ice thickness insertion
+    ITHKN = np.full_like(HH, np.nan, dtype=float)
 
   if flrst_in is None:
-    flrst_in = f"cice_model.res.{yrR}{mmR:02d}{ddR:02d}.{nsecR:06d}.nc"
+    raise RuntimeError("insert_iconc_ithkn: input restart filename is missing ...")
 
   if ds_out is None:
     dflrst_in = os.path.join(pthrest, flrst_in)
@@ -208,7 +246,7 @@ def insert_iconc_ithkn(regn_wrk, ds_out, fyaml, node_nm, HH, LAT, LON, dnmbR, dn
     print(f"Input restart is skipped, continue with existing ds_out")
 
 
-  # Insert aice and distribute/reduce proportionally over ice cats.:
+  # If needed: Insert aice and distribute/reduce proportionally over ice cats.:
   assert nslyr == 1, f"Code needs to be modified for nslyr>1, nslyr={nslyr}"
   aicen = ds_out['aicen'].data  # partial area by cats
   vicen = ds_out['vicen'].data  # ice vol per m2 of grid cell by cats
@@ -228,22 +266,29 @@ def insert_iconc_ithkn(regn_wrk, ds_out, fyaml, node_nm, HH, LAT, LON, dnmbR, dn
   # Aggregated ice partial area:
   aice = np.sum(aicen, axis=0).squeeze()
 
-  # Select points to insert:
-  mask = (RMsk > 0) & np.isfinite(AICEint)
+  # Select iconc or ithkn points to insert:
+  if ins_iconc:
+    mask = (RMsk > 0) & np.isfinite(AICEint)
+  elif ins_ithkn:
+   # if only ins_ithkn
+    mask = (RMsk > 0) & np.isfinite(ITHKN)
+
   Jins, Iins = np.where(mask)
   Xins = LON[Jins, Iins]
   Yins = LAT[Jins, Iins]
   npnts = Jins.size
 
   npnts_ithkn = 0
-  if ins_thkn:
+  if ins_iconc:
+    print(f"iconc insertion: {npnts} pnts, min/max lat={np.min(Yins):.1f}/{np.max(Yins):.1f}"
+         f" lon={np.min(Xins):.1f}/{np.max(Xins):.1f}")
+  elif ins_ithkn and ins_iconc:
     mask_ithkn = (RMsk > 0) & np.isfinite(ITHKN)
     npnts_ithkn = np.count_nonzero(mask_ithkn)
-
-  print(f"iconc insertion: {npnts} pnts, min/max lat={np.min(Yins):.1f}/{np.max(Yins):.1f}"
-         f" lon={np.min(Xins):.1f}/{np.max(Xins):.1f}")
-  if ins_thkn:
     print(f"ithkn insertion: {npnts_ithkn} pnts ")
+  elif ins_ithkn:
+    print(f"ithkn insertion: {npnts} pnts, min/max lat={np.min(Yins):.1f}/{np.max(Yins):.1f}"
+         f" lon={np.min(Xins):.1f}/{np.max(Xins):.1f}")
 
   # Ice thickness cats
   # for kitd = 1 - linear remapping
@@ -273,11 +318,15 @@ def insert_iconc_ithkn(regn_wrk, ds_out, fyaml, node_nm, HH, LAT, LON, dnmbR, dn
   vitot_min = 0.05    # min total ice vol m3/m2_grid, when ai_old = 0 --> ai_new > 0
   hitot_min = 0.1    # mean ice thickness over ice area: = sum(hice(n)*aice(n)) / sum(aice(n)) 
   hsnow_min = 0.01   # min snow thickness for noice --> ice case, this is m3/m2_ice 
+  hsnow_max = 500.   # to avoid very thick hsnow / ice_area which will cause picard iteration crush
 
-  if ins_thkn:
+  if ins_ithkn and ins_iconc:
     print("Ice concentration and ice thickness insertion ...")
-  else:
+  elif ins_iconc and not ins_ithkn:
     print("Ice concentration insertion ...")
+  elif ins_ithkn and not ins_iconc:
+    print("Ice thickness insertion ...")
+
   for ipp in range(npnts):
     if ipp%10000 == 0:
       print(f"   {ipp/npnts*100.:.2f}% done ...")
@@ -293,25 +342,31 @@ def insert_iconc_ithkn(regn_wrk, ds_out, fyaml, node_nm, HH, LAT, LON, dnmbR, dn
     tsfcn_old = Tsfcn[:,j0,i0]  # surf T
 
     # Distribute new iconc proportionally by cats in snow vol m3/m2:
-    ai_new = AICEint[j0,i0]
-    if ai_new <= puny:
-      ai_new = 0.
-   
-    if ai_new > 1.:
-      ai_new = 1.
+    if ins_iconc:
+      ai_new = AICEint[j0,i0]
 
-    # iconc change:
-    if ai_new < puny:
-      ain_new = ain_old * 0.
-    else:
-      if ai_old < puny:
-        # all new iconc in cat 1:
+      if ai_new <= puny:
+        ai_new = 0.
+     
+      if ai_new > 1.:
+        ai_new = 1.
+
+      # iconc change by cats:
+      if ai_new < puny:
         ain_new = ain_old * 0.
-        ain_new[0] = ai_new
       else:
-        cff = ai_new/ai_old
-        ain_new = ain_old * cff
-        
+        if ai_old < puny:
+          # all new iconc in cat 1:
+          ain_new = ain_old * 0.
+          ain_new[0] = ai_new
+        else:
+          cff = ai_new/ai_old
+          ain_new = ain_old * cff
+    else:
+      # No iconc insertion
+      ai_new = ai_old
+      ain_new = ain_old.copy()
+          
     # Adjust small truncation errors:
     sum_ain = np.sum(ain_new)
     if (sum_ain > 1.0) and (sum_ain - 1.0 < 1e-12):
@@ -397,7 +452,7 @@ def insert_iconc_ithkn(regn_wrk, ds_out, fyaml, node_nm, HH, LAT, LON, dnmbR, dn
     ain_min = 1.e-8    # lower bound of ain(n) to avoid zeros
     vice_clim = 0.     # ice vol / m2_cell from clim (CryoSat is cell mean ice thickn)
     vice_old = 0.      # ice vol / m2 _cell from old restart
-    if ins_thkn:
+    if ins_ithkn:
       vice_clim = ITHKN[j0,i0] 
       if np.isnan(vice_clim):
         vice_clim = 0.
@@ -460,6 +515,9 @@ def insert_iconc_ithkn(regn_wrk, ds_out, fyaml, node_nm, HH, LAT, LON, dnmbR, dn
       if hsn_new < hsnow_min:
         hsn_new = hsnow_min
         vstot_new = hsn_new * ai_new
+      elif hsn_new > hsnow_max:
+        hsn_new = hsnow_max
+        vstot_new = hsn_new * ai_new
       else:
         vstot_new = vstot_old
 
@@ -512,59 +570,52 @@ def insert_iconc_ithkn(regn_wrk, ds_out, fyaml, node_nm, HH, LAT, LON, dnmbR, dn
 
 
 def main():
-  rest_date = 20250103
+  rest_date = None
   rest_hr = 0
   yrR = mmR = ddR = hrR = None
   yrN = mmN = ddN = hrN = None
 
   parser = argparse.ArgumentParser()
-  parser.add_argument("--ithkn", type=int, default=1,
-      help="insert ice thickn climatology, 0=no, 1=yes (default 1)", choices=[0,1])
+  parser.add_argument("--ithkn", type=int, required=True,
+    help="insert ice thickn, 0=no, 1=yes", choices=[0,1])
+  parser.add_argument("--iconc", type=int, required=True,
+    help="insert ice concentration, 0=no, 1=yes", choices=[0,1])
   parser.add_argument("--rdate", help=f"restart date input file", required=True, type=int)
   parser.add_argument("--rhr", help=f"input file, restart hour = 0, ..., 23, default={rest_hr}", type=int)
-  parser.add_argument("--rdate_out", help="output file, restart date if different from input", type=int)
-  parser.add_argument("--rhr_out", help="output file, restart hour if date is different from input", type=int)
-  parser.add_argument("--pth_in", help="input restart directory with original file, default=None", type=str)
+  parser.add_argument("--rdate_out", help="output file, restart date", required=True, type=int)
+  parser.add_argument("--rhr_out", help="output file, restart hour", required=True, type=int)
+  parser.add_argument("--pth_in", help="input restart directory with original file", required=True, type=str)
   parser.add_argument("--flrst_in", help="rest file in", required=True, type=str)
-  parser.add_argument("--pth_out", help="output restart directory where new file be dumped, default=None", type=str)
-  parser.add_argument("--flrst_out", help="new rest file, otherwise name constructed from rdate_out", type=str)
-  parser.add_argument("--regn", help=f"where icon incerted", 
+  parser.add_argument("--pth_out", help="output restart directory where new file be dumped", required=True, type=str)
+  parser.add_argument("--flrst_out", help="new rest file", required=True, type=str)
+  parser.add_argument("--regn", help=f"where iconc incerted", 
                       choices=['north','south','global'], 
                       required=True, type=str)
+  parser.add_argument("--fyaml", help="YAML with paths for input/output directories filenames, dates",
+                      type=str, required=True)
   args = parser.parse_args()
 
-  ins_thkn = bool(args.ithkn)
-  flrst_in  = args.flrst_in  if args.flrst_in  else None
-  flrst_out = args.flrst_out if args.flrst_out else None
-  regn      = args.regn if args.regn else regn
-  # if rest_date and rest_date_out are provided
-  # Derive dates assuming file nameing is cice_restart.res.YYYYMMDD.XX[XXX]
-  # or YYYYMMDD.<time>.---.nc
-  if flrst_in is not None:
-    yrR, mmR, ddR, hrR, mintR = mc6util.get_date_filename(flrst_in)
-    rest_date = int(yrR*1e4 + mmR*100 + ddR)
-    rest_hr = hrR
-  else:
-    rest_date = args.rdate if args.rdate else rest_date
-    rest_hr   = args.rhr if args.rhr else rest_hr
-
-  if flrst_out is not None:
-    yrN, mmN, ddN, hrN, mintN = mc6util.get_date_filename(flrst_out)
-    rest_date_out = int(yrN*1e4 + mmN*100 + ddN)
-    rest_hr_out = hrN  
-  else:
-    rest_date_out = args.rdate_out if args.rdate_out else rest_date
-    rest_hr_out   = args.rhr_out if args.rhr_out else rest_hr
-
-  pth_in = args.pth_in if args.pth_in else None
-  pth_out = args.pth_out if args.pth_out else None
+  ins_ithkn      = bool(args.ithkn)
+  ins_iconc     = bool(args.iconc)
+  flrst_in      = args.flrst_in  
+  flrst_out     = args.flrst_out 
+  regn          = args.regn      
+  rest_date     = args.rdate   
+  rest_hr       = args.rhr       if args.rhr is not None else rest_hr
+  rest_date_out = args.rdate_out 
+  rest_hr_out   = args.rhr_out
+  pth_in        = args.pth_in 
+  pth_out       = args.pth_out
+  fyaml         = args.fyaml  
 
   print(f"Restart date input:  {rest_date}:{rest_hr}")
   print(f"Restart date output: {rest_date_out}:{rest_hr_out}")
-  if ins_thkn:
-    print("Insert NSDIC NRT ice concenatraion + CryoSat ice thickness climatology into CICE restart\n")
-  else:
-    print("Insert NSDIC NRT ice concenatraion, NO ice thickness\n")
+  if ins_ithkn and ins_iconc:
+    print("Insert  ice concenatraion + ice thickness into CICE restart\n")
+  elif ins_iconc:
+    print("Insert ice concenatraion, NO ice thickness\n")
+  elif ins_ithkn:
+    print("Insert ice thickness, NO ice concentration\n")
 
   change_rest_time = (rest_date != rest_date_out) or (rest_hr != rest_hr_out)
 
@@ -581,42 +632,22 @@ def main():
     yrN, mmN, ddN, hrN = mtime.datevec(dnmbN, round_hrs=True)[:4]
   nsecN = hrN*3600
    
-  syst_info = os.uname()
-  machine = syst_info.nodename
-      
-  if 'dtn' in machine:
-    print("Running on DTN node:", machine)
-    node_nm = "dtn"
-  elif 'gaea' in machine:
-    print("Running on Gaea compute node:", machine)
-    node_nm = "gaea"
-  elif 'an' in machine:
-    print("Running on PPAN node:", machine)  
-    node_nm = "ppan"
-  else:
-    print("Unknown machine:", machine)
-
-  fyaml = 'paths_ufs.yaml'
-  with open(fyaml) as ff:
-    pths_ufs = safe_load(ff)
-
   if pth_in is None:
-    pthrest, _ = mc6util.pathfname_icesnow_mesh025(fyaml, node_nm, "irest_new")
+    raise RuntimeError("restart input path not provided")
   else:
     pthrest = pth_in
-  #pthrest = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_da'
 
   # Output dir for new restart:
   if pth_out is None:
-    #pthrest_out, _ = mc6util.pathfname_icesnow_mesh025(fyaml, node_nm, "irest_new")
-    pthrst_out = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"],f'cice6_{regn}')
+    raise RuntimeError("restart output path not provided")
   else:
     pthrest_out = pth_out
 
-  pthdata = pths_ufs[node_nm]["MOM6"]["pthdata"]
+  with open(fyaml) as ff:
+    config_rest = safe_load(ff)
 
   # Get MOM6 grid
-  pthgrid = pths_ufs[node_nm]["MOM6"]["pthgrid"]
+  pthgrid    = config_rest["grid_topo"]["pthgrid"]
   dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
   dftopo_mom = os.path.join(pthgrid, "ocean_topog.1440x1080.nc")
 
@@ -637,18 +668,25 @@ def main():
   if regn == 'global':
     for regn_tmp in (['north','south']):
       print(f"  Processing region: {regn_tmp}")
-      ds_out = insert_iconc_ithkn(regn_tmp, ds_out, fyaml, node_nm, HH, LAT, LON, dnmbR, dnmbN,\
-                       ins_thkn, pthrest, flrst_in)
+      ds_out = insert_iconc_ithkn(regn_tmp, ds_out, config_rest, HH, LAT, LON, dnmbR, dnmbN,\
+                       ins_ithkn, ins_iconc, pthrest, flrst_in)
   else:
     print(f"  Processing region: {regn}")
-    ds_out = insert_iconc_ithkn(regn, ds_out, fyaml, node_nm, HH, LAT, LON, dnmbR, dnmbN,\
-                       ins_thkn, pthrest, flrst_in)
+    ds_out = insert_iconc_ithkn(regn, ds_out, config_rest, HH, LAT, LON, dnmbR, dnmbN,\
+                       ins_ithkn, ins_iconc, pthrest, flrst_in)
 
   # Attributes:
+  if ins_ithkn and ins_iconc:
+    title_str = f"CICE6 restart with inserted ice conc {rest_date_out} and ice thickness from {fyaml}"
+  elif ins_iconc:
+    title_str = f"CICE6 restart with inserted ice concentration {rest_date_out} from {fyaml}"
+  elif ins_ithkn:
+    title_str = f"CICE6 restart with inserted ice thickness {rest_date_out} from {fyaml}"
+
   from datetime import datetime
   istep1_val = ds_out.attrs.get('istep1', None)
   ds_out.attrs.update({
-      "title": f"CICE6 restart with inserted ice concentration from NSIDC NRT {rest_date_out} ",
+      "title": title_str,
       "source": "insert_iconc_ithkn_cice6rest_global.py",
       "istep1": np.int32(istep1_val) if istep1_val is not None else np.int32(0), 
       "myear": np.int32(yrN),
@@ -661,69 +699,21 @@ def main():
 
   # Save:
   if flrst_out is None:
-    if ins_thkn:
+    if ins_ithkn and ins_iconc:
       flrst_out = f"cice_model.res.{yrN}{mmN:02d}{ddN:02d}.{hrN:02d}.iconc_thkn.nc"
-    else:
+    elif ins_iconc:
       flrst_out = f"cice_model.res.{yrN}{mmN:02d}{ddN:02d}.{hrN:02d}.iconc.nc"
+    elif ins_ithkn:
+      flrst_out = f"cice_model.res.{yrN}{mmN:02d}{ddN:02d}.{hrN:02d}.thkn.nc"
+    else:
+      # Should never happen, just in case:
+      raise ValueError("Neither ins_iconc nor ins_ithkn is enabled")
 
   dflrst_out = os.path.join(pthrest_out, flrst_out)
   print(f"Saving CICE restart --> {dflrst_out}")
   ds_out.to_netcdf(dflrst_out, encoding={var: {'_FillValue': None} for var in ds_out.data_vars}, format='NETCDF3_64BIT')
   ds_out.close()
 
-
-  f_plt = False
-  if f_plt:
-    clrmp = mclrmps.colormap_conc()
-    rmin = 0.
-    rmax = 1.
-    clrmp.set_bad(color=[0.2, 0.2, 0.2])
-    hlon = LON
-    hlat = LAT   
-   
-    if regn == 'south':
-      m = Basemap(projection='spstere',boundinglat=-50,lon_0=180,resolution='l')
-    #lons, lats = m.makegrid(idim, jdim) # get lat/lons of ny by nx evenly spaced grid.
-    parallels = np.arange(-80,-10,10.)
-    meridians = np.arange(-360,359.,45.)
-    xl1 = -9e6
-    xl2 = -0.8e6
-    yl1 = xl1
-    yl2 = xl2
-
-    xh, yh = m(hlon,hlat) # GFS coords
-
-    plt.ion()
-    fig1 = plt.figure(1, figsize=(8,8))
-    plt.clf()
-    ax1 = plt.axes([0.1, 0.1, 0.8, 0.8])
-
-    m.drawparallels(parallels,labels=[1,0,0,0],fontsize=10)
-    m.drawmeridians(meridians,labels=[0,0,0,1],fontsize=10)
-    img1 = ax1.pcolormesh(xh,yh,aice, cmap=clrmp, vmin=rmin, vmax=rmax)
-
-    ax1.contour(xh,yh,HH,[0], linestyles='solid', colors=[(0.,0.,0.)], linewidths=1)
-
-    ax1.set_xlim([xl1, xl2])
-    ax1.set_ylim([yl1, yl2])
-    ax1.invert_yaxis()
-    ax1.invert_xaxis()
-
-    # Plot pnt:
-    x0 = hlon[j0,i0]
-    y0 = hlat[j0,i0]
-    xh0 = xh[j0,i0]
-    yh0 = yh[j0,i0]
-    ax1.plot(xh0,yh0,'o')
-
-    # Colorbars
-    ax3 = fig1.add_axes([0.2, 0.05, 0.6, 0.02])
-    clb = plt.colorbar(img1, cax=ax3, orientation='horizontal', extend='max')
-    ax3.xaxis.set_ticks(list(np.linspace(rmin,rmax,11)))
-    ax3.set_xticklabels(ax3.get_xticks())
-    ticklabs = clb.ax.get_xticklabels()
-    clb.ax.set_xticklabels(["{:.2f}".format(i) for i in clb.get_ticks()], fontsize=10)
-    clb.ax.tick_params(direction='in', length=12)
 
 if __name__ == "__main__":
   main()

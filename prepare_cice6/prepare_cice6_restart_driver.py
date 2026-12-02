@@ -2,21 +2,62 @@
   Driver to prepare CICE6 restart for specified
   setup of initial conditions
 
+  Updated version:
+  allows only ithkn insertion without iconc
+  parameters specified in yaml 
+
   Can use any restart adding missing fields to it, e.g.:
-run prepare_cice6_restart_driver.py --iconc 0 --ithkn 0 --hsnow 1 --snitd 0 --regn global --rdate_in 20250103 --pth_in {pthrst_in} --flrst_in cice_restart.20250103.00.iconc_ithkn.nc
+  edit cice6rest_files_SFS.yaml
+  rdate_out:  requested restart date in the new restart
+  rdate_in, rhr_in: can be blank, the date/time will be derived from the input restart name assuming one of the formats:
+                    YYYYMMDD.XX[XXXX].restart_name.*.nc
+                    some_sfx.YYYYMMDD.XX[XXXX].*.nc
 
-will grab ice restart from flrst_in (with already inserted iconc and ithkn) and will add
-hsnow on top of this
+  pth_in, pth_out: specify input/output restart dirctories
 
-similarly can create from original restart (default name) creating iconc+ithkn then hsnow:
-run prepare_cice6_restart_driver.py --iconc 1 --ithkn 1 --hsnow 1 --snitd 0 --regn global --rdate_in 20250103 --pth_in {pthrst_in} 
+  flrst_in: intput restart file name
+  flrst_out:  leave blank, output restart name will be created based on the flrst_tmp (template) and restart time
+               by adding fields being corrected, e.g. cice_restart.20240701.00.iconc_ithkn.nc
 
+  Example:
+  create restart with corrected hsnow:
+  in YAML file:
+  rdate_in:  ~          # input restart date
+  rhr_in:    ~          # input restart hour
+  rdate_out: 20240701   # output restart date
+
+  flrst_in: "20240701.064800.cice_restart.nc"
+  flrst_out: ~
+  flrst_tmp: "cice_restart.YYYYMMDD.HH"
+
+  run prepare_cice6_restart_driver.py --iconc 0 --ithkn 0 --hsnow 1 --snitd 0 --regn global
+
+  To create restart with iconc + ithkn + hsnow
+  2 options:
+  (1) use ice restart from flrst_in (with already inserted iconc and ithkn) and will add
+    hsnow on top of this
+  flrst_in: "cice_restart.20240701.00.iconc_ithkn.nc"   <--- use restart with already added iconc and ithkn
+  flrst_out: ~
+  flrst_tmp: "cice_restart.YYYYMMDD.HH"
+
+  run prepare_cice6_restart_driver.py --iconc 0 --ithkn 0 --hsnow 1 --snitd 0 --regn global
+
+  (2) create from original restart, note that intermediate restart files will also be created and saved
+  flrst_in: "20240701.064800.cice_restart.nc"   <--- use original restart
+  flrst_out: ~
+  flrst_tmp: "cice_restart.YYYYMMDD.HH"
+
+  run prepare_cice6_restart_driver.py --iconc 1 --ithkn 1 --hsnow 1 --snitd 0 --regn global
+
+
+  Note that for snitd = 1, use ice_in with added options for snow redistribution, snow physics
 
 """
 import os
 import numpy as np
 import importlib
 import sys
+import xarray
 from yaml import safe_load
 import argparse
 import subprocess
@@ -33,138 +74,181 @@ if 'PPTHN' not in locals() or PPTHN is None:
 
 sys.path.extend([
     os.path.join(PPTHN, 'MyPython', 'hycom_utils'),
-    os.path.join(PPTHN, 'MyPython', 'draw_map'),
     os.path.join(PPTHN, 'MyPython'),
     os.path.join(PPTHN, 'MyPython', 'mom6_utils')
 ])
 
-import mod_misc1 as mmisc
 import mod_cice6_utils as mc6util
-import mod_time as mtime
 
-#rest_date = 20250103
-rest_date = 20250704
-rest_hr   = 0
-rhr_out   = rest_hr
-flrst_in  = None
-flrst_out = None
-iconc  = 1  # insert iconc from NRT NSIDC
-ithkn  = 0  # insert ithkn clim
-hsnow  = 0  # insert snow depth clim
-snphys = 0  # snow physics on / off
-snitd  = 0  # snow redistribution over ice 
-
+# SPecify all paths, files, parameters in yaml
+#fyaml = 'cice6rest_files_SFS_ML.yaml'
 parser = argparse.ArgumentParser()
-parser.add_argument("--rdate_in", help=f"restart date input file, default={rest_date}", type=int)
-parser.add_argument("--rhr_in", help=f"input restart hour = 0, ..., 23, default={rest_hr}", type=int)
-parser.add_argument("--rdate_out", help=f"output restart date if different from {rest_date}", type=int)
-parser.add_argument("--rhr_out", help=f"output restart hour if date is different from {rest_hr}", type=int)
-parser.add_argument("--pth_in", help="input restart directory with original file", type=str)
-parser.add_argument("--pth_out", help="output restart directory where new file be dumped", type=str)
-parser.add_argument("--flrst_in", help=f"rest file in, otherwise name constructed from {rest_date}", type=str)
-parser.add_argument("--flrst_out", help=f"new rest file, otherwise name constr. from rdate_out", type=str)
-parser.add_argument("--iconc", type=int, 
-                    choices=[0,1], help=f"insert ice conc NRT NSIDC, default={iconc}")
-parser.add_argument("--ithkn", type=int, 
-                    choices=[0,1], help=f"insert ice thickn climatology, default={ithkn}")
-parser.add_argument("--hsnow", type=int, 
-                    choices=[0,1], help=f"insert snow depth climatology, default={hsnow}")
-#parser.add_argument("--snphys", type=int, 
-#                    choices=[0,1], help=f"use snow physics/metamorphism, default={snphys}")
-parser.add_argument("--snitd", type=int, 
-                    choices=[0,1], help=f"use snow redistribution over ice, default={snitd}")
-parser.add_argument("--regn", help=f"region where restart is being updated", 
-                    choices=['south','north','global'], required=True, type=str)
+parser.add_argument(
+  "--regn",
+  help=f"region where restart is being updated, default=global", 
+  choices=['south','north','global'],
+  default="global", 
+)
+parser.add_argument(
+  "--fyaml", 
+  help=f"YAML with local directories, filenames, restart dates",
+  required=True,
+)
 args = parser.parse_args()
 
-regn      = args.regn
-rdate_in  = args.rdate_in  if args.rdate_in  is not None else rest_date
-rhr_in    = args.rhr_in    if args.rhr_in    is not None else rest_hr
-rdate_out = args.rdate_out if args.rdate_out is not None else rest_date
-rhr_out   = args.rhr_out   if args.rhr_out   is not None else rhr_in
-flrst_in  = args.flrst_in  if args.flrst_in  else None
-flrst_out = args.flrst_out if args.flrst_out else None
-iconc     = args.iconc     if args.iconc     is not None else iconc
-ithkn     = args.ithkn     if args.ithkn     is not None else ithkn
-hsnow     = args.hsnow     if args.hsnow     is not None else hsnow
-snitd     = args.snitd     if args.snitd     is not None else snitd
-pth_in    = args.pth_in    if args.pth_in    else None
-pth_out   = args.pth_out   if args.pth_out   else None
-#snphys    = args.snphys    if args.snphys    is not None else snphys
+print(f"Reading YAML with restart info: {args.fyaml}\n")
+with open(args.fyaml) as ff:
+  config_rest = safe_load(ff)
 
-syst_info = os.uname()
-machine = syst_info.nodename
+PARAMS = {
+  "regn"  : args.regn,
+  "fyaml" : args.fyaml,
+  "iconc" : config_rest["params"]["iconc"],
+  "ithkn" : config_rest["params"]["ithkn"],
+  "hsnow" : config_rest["params"]["hsnow"],
+  "snitd" : config_rest["params"]["snitd"],
+  "enmb"  : config_rest["params"]["enmb"], 
+  "sstmom": config_rest["params"]["sstmom"],
+}
 
-if 'dtn' in machine:
-  print("Running on DTN node:", machine)
-  node_nm = "dtn"
-elif 'gaea' in machine:
-  print("Running on Gaea compute node:", machine)
-  node_nm = "gaea"
-elif 'an' in machine:
-  print("Running on PPAN node:", machine)
-  node_nm = "ppan"
-else:
-  print("Unknown machine:", machine)
+print("Input parameters")
+for name, value in PARAMS.items():
+  if isinstance(value, (int, float)):
+    print(f"{name}  : {value}")
 
-fyaml = 'paths_ufs.yaml'
-with open(fyaml) as ff:
-  pths_ufs = safe_load(ff)
+if all(value == 0 for value in PARAMS.values()
+       if isinstance(value, (int, float))):
+  print("All input numeric parameters are zero, no insertion specified, stopping ...") 
+  sys.exit(0) 
 
-# Input restart:
+regn   = PARAMS["regn"]
+iconc  = PARAMS["iconc"]
+ithkn  = PARAMS["ithkn"]
+hsnow  = PARAMS["hsnow"]
+snitd  = PARAMS["snitd"]
+fyaml  = PARAMS["fyaml"]
+enmb   = PARAMS["enmb"]
+sstmom = PARAMS["sstmom"]
+
+ins_iconc = iconc == 1
+ins_ithkn = ithkn == 1
+ins_hsnow = hsnow == 1
+ins_snitd = snitd == 1
+ins_sstmom = sstmom == 1
+
+# Output Restart dates if missing - same as input
+# input dates are deduced from restart input file
+# or provided in YAML
+def to_int_or_none(val):
+  return None if val is None else int(val)
+
+rdate_out = to_int_or_none(config_rest["restart_time"]["rdate_out"])
+rhr_out   = to_int_or_none(config_rest["restart_time"]["rhr_out"])
+rdate_in  = to_int_or_none(config_rest["restart_time"]["rdate_in"])
+rhr_in    = to_int_or_none(config_rest["restart_time"]["rhr_in"])
+
+# Original input restart
 # Where original CICE6 restart file is located:
-if pth_in is None:
-  pthrst_in = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"],'new')
+if enmb is None:
+  pthrst_in = config_rest["cice_paths"]["pth_in"]
+  flrst_in  = config_rest["rest_names"]["flrst_in"]
 else:
-  pthrst_in = pth_in
+  pthrst_in = config_rest["cice_mem_paths"]["pth_in"].format(enmb=f"{enmb:03d}")
+  flrst_in  = config_rest["rest_names"]["mem"]["flrst_in"]
 
 if flrst_in is None:
-  dnmbR = mtime.rdate2datenum(rdate_in*100 + rhr_in)
-  yrR, mmR, ddR, hrR = mtime.datevec(dnmbR, round_hrs=True)[:4]
-  nsecR = hrR*3600
-  flrst_in_start = f"cice_model.res.{yrR}{mmR:02d}{ddR:02d}.{nsecR:06d}.nc"
-else:
-  flrst_in_start  = flrst_in
+  raise RuntimeError("Input restart file name is missing in YAML")
+
+flrst_in_start  = flrst_in
+
+# Derive restart time from file if not specified in YAML
+if rdate_in is None or rhr_in is None:
+  with xarray.open_dataset(os.path.join(pthrst_in, flrst_in)) as ds:
+    try:
+      year  = ds.attrs["myear"]
+      month = ds.attrs["mmonth"]
+      day   = ds.attrs["mday"]
+      sec   = ds.attrs["msec"]
+    except KeyError as err:
+      raise RuntimeError(f"Missing expected time attributes in restart file: {err}")
+
+    rdate_in = int(year*10000 + month*100 + day)
+    rhr_in   = sec // 3600
+
+if rdate_out is None:
+  rdate_out = rdate_in
+
+if rhr_out is None:
+  rhr_out = rhr_in
 
 # Output restart:
-if pth_out is None:
-  pthrst_out = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"],f'cice6_{regn}')
+#pthrst_out = config_rest["cice_paths"]["pth_out"].format(regn=regn)
+#flrst_out  = config_rest["rest_names"]["flrst_out"]
+if enmb is None:
+  pthrst_out = config_rest["cice_paths"]["pth_out"]
+  flrst_out = config_rest["rest_names"]["flrst_out"]
 else:
-  pthrst_out = pth_out
+  pthrst_out = config_rest["cice_mem_paths"]["pth_out"].format(enmb=f"{enmb:03d}")
+  flrst_out = config_rest["rest_names"]["mem"]["flrst_out"]
+
+# If restart out is not specified, check if template has been provided 
+# to use in constructing file name:
+if enmb is None:
+  flrst_out_tmp = config_rest["rest_names"]["flrst_tmp"]
+else:
+  flrst_out_tmp = config_rest["rest_names"]["mem"]["flrst_tmp"]
+
+# Keep requested final output restart name if specified in yaml:
+flrst_out_start = flrst_out
+
+# Temporary file names passed along the processes with suffixes being added
+# after inserting fields .iconc or .hsnow etc.
+# construct temporary file name 
+# from restart input if provided otherwise use default file name
+# use template file name if provided:
+if flrst_out_tmp is not None:
+  fltmp_base = mc6util.change_base_template(flrst_out_tmp, rdate_out, rhr_out, flrst_in)
+else:
+  # Template not provided, construct from input restart but replace date:
+  flrst_time_new = mc6util.flname_replace_date(flrst_in_start, rdate_out, rhr_out)
+  fltmp_base = os.path.splitext(flrst_time_new)[0]
+
 
 os.makedirs(pthrst_out, exist_ok=True)
 
-flrst_out_start = flrst_out
+# Restart tracking:
+restart_in_dir  = pthrst_in
+restart_in_file = flrst_in_start
 
-# Temporary file names passed along the processes
-# construct from restart input if provided otherwise use template file name
-if flrst_in is not None:
-  fltmp_base = os.path.splitext(flrst_in_start)[0]
-else: 
-  fltmp_base = f'cice_restart.{rdate_out}.{rhr_out:02d}'
-
-print(f"Restart input  directory:\n  {pthrst_in}")
-print(f"Restart input  file:\n  {flrst_in_start}")
+print(f"Restart input  directory:\n  {restart_in_dir}")
+print(f"Restart input  file:\n  {restart_in_file}")
 print(f"Restart output directory:\n  {pthrst_out}")
-print(f"Restart output file (if None, will be constructed using {fltmp_base}):\n  {flrst_out_start}")
+print(
+    "Configured final output file "
+    f"(None means constructed from {fltmp_base}):\n"
+    f"  {flrst_out_start}"
+)
 print(" ==== START INSERTION ====\n\n")
 
 
-# Insert ice concentration and ice thickness if defined:
-if ithkn == 1 or iconc == 1:
+# Insert ice concentration and ice thickness if requested:
+if ins_ithkn or ins_iconc:
   # Create temporary restart if other changes are following:
-  # Use it as the final name if flrst_out is not provided
-  flrst_out = f'{fltmp_base}.iconc.nc'
-  if ithkn == 1:
+  if ins_iconc and not ins_ithkn:
+    flrst_out = f'{fltmp_base}.iconc.nc'
+  elif ins_ithkn and not ins_iconc:
+    flrst_out = f'{fltmp_base}.ithkn.nc'
+  else:
     flrst_out = f'{fltmp_base}.iconc_ithkn.nc'
 
-  if hsnow == 0 and snitd == 0:
-    # No other restart updates, final output name:
+  # If no further CICE restart updates are needed,
+  # use the configured final output filename if provided.
+  if not ins_hsnow and not ins_snitd:
     if flrst_out_start is not None:
       flrst_out = flrst_out_start 
       
   print(f"Driver: running ithkn iconc --> CICE6 restart")
-  print(f"{flrst_in} --> {flrst_out}")
+  print(f"{restart_in_file} --> {flrst_out}")
 
   cmd_iconc = [
     "python", "insert_iconc_ithkn_cice6rest_global.py",
@@ -172,85 +256,119 @@ if ithkn == 1 or iconc == 1:
     "--rhr", str(rhr_in),
     "--rdate_out", str(rdate_out),
     "--rhr_out", str(rhr_out),
-    "--pth_in", str(pthrst_in),
-    "--flrst_in", str(flrst_in),
+    "--pth_in", str(restart_in_dir),
+    "--flrst_in", str(restart_in_file),
     "--pth_out", str(pthrst_out),
+    "--flrst_out", str(flrst_out),
+    "--iconc", str(iconc),
     "--ithkn", str(ithkn),
     "--regn", str(regn),
+    "--fyaml", str(fyaml),
   ]
-
-  if flrst_out is not None:
-    cmd_iconc += ["--flrst_out", flrst_out]
 
   subprocess.run(cmd_iconc, check=True)
 
-# Insert snow depth:
-if hsnow == 1:
-  # Update input/output restart files:
-  # Output directory keep the same
-  if ithkn == 1 or iconc == 1:
-    # Continued:
-    flrst_in = flrst_out
-    pthrst_in = pthrst_out 
-    fltmp_base = os.path.splitext(flrst_out)[0]
-  else:
-    flrst_in = flrst_in_start
+  # Update current restart after successful insertio
+  restart_in_dir  = pthrst_out
+  restart_in_file = flrst_out
+  fltmp_base = os.path.splitext(flrst_out)[0]
 
-  flrst_out = f'{fltmp_base}.hsnow.nc'
-  if snitd == 0:
-    # Final update:
+
+# Insert snow depth:
+if ins_hsnow:
+  # Construct the next output from the current base name.
+  flrst_out = f"{fltmp_base}.hsnow.nc"
+
+  # If snow physics is not the next operation, this is
+  # the final CICE update.
+  if not ins_snitd:
     if flrst_out_start is not None:
-      flrst_out = flrst_out_start
-   
-  print(f"Driver: running hsnow --> CICE6 restart")
-  print(f"{flrst_in} --> {flrst_out}")
+        flrst_out = flrst_out_start
+
+  print("Driver: inserting hsnow --> CICE6 restart")
+  print(f"{restart_in_file} --> {flrst_out}")
 
   cmd_hsnow = [
-    "python", "insert_hsnow_cice6rest_global.py",
+      "python",
+      "insert_hsnow_cice6rest_global.py",
+      "--rdate", str(rdate_in),
+      "--rhr", str(rhr_in),
+      "--rdate_out", str(rdate_out),
+      "--rhr_out", str(rhr_out),
+      "--pth_in", str(restart_in_dir),
+      "--flrst_in", str(restart_in_file),
+      "--pth_out", str(pthrst_out),
+      "--flrst_out", str(flrst_out),
+      "--regn", str(regn),
+      "--fyaml", str(fyaml),
+  ]
+
+  subprocess.run(cmd_hsnow, check=True)
+
+  # Update current restart after successful insertion.
+  restart_in_dir  = pthrst_out
+  restart_in_file = flrst_out
+  fltmp_base = os.path.splitext(flrst_out)[0]
+
+# Add snow ITD and snow physics variables
+# Need to turn on flags in ice_in to use ITD and snow physics in CICE6
+if ins_snitd:
+  flrst_out = f"{fltmp_base}.snphys.nc"
+
+  # This is the final CICE update.
+  if flrst_out_start is not None:
+    flrst_out = flrst_out_start
+
+  print(
+      "\nDriver: adding snow ITD and physics variables "
+      "--> CICE6 restart"
+  )
+  print(f"{restart_in_file} --> {flrst_out}")
+
+  cmd_snitd = [
+    "python",
+    "add_snowvar_snowphys_cice6rest_global.py",
     "--rdate", str(rdate_in),
     "--rhr", str(rhr_in),
     "--rdate_out", str(rdate_out),
     "--rhr_out", str(rhr_out),
-    "--pth_in", str(pthrst_in),
-    "--flrst_in", str(flrst_in),
-    "--pth_out", str(pthrst_out),
-    "--regn", str(regn),
-  ]
-    
-  if flrst_out is not None:
-    cmd_hsnow += ["--flrst_out", flrst_out]
-
-  subprocess.run(cmd_hsnow, check=True)
-
-if snitd == 1:
-  if ithkn == 1 or iconc == 1 or hsnow == 1:
-    # Continued:
-    flrst_in = flrst_out
-    pthrst_in = pthrst_out
-    fltmp_base = os.path.splitext(flrst_out)[0]
-  else:
-    flrst_in = flrst_in_start
-    
-  flrst_out = f"{fltmp_base}.snphys.nc"
-  # Final update:
-  if flrst_out_start is not None:
-    flrst_out = flrst_out_start
-
-  print(f"Driver: adding snow ITD and physics variables --> CICE6 restart")
-  print(f"{flrst_in} --> {flrst_out}")
-
-  cmd_snitd = [
-    "python", "add_snowvar_snowphys_cice6rest_global.py",
-    "--pth_in", str(pthrst_in),
-    "--flrst_in", str(flrst_in),
+    "--pth_in", str(restart_in_dir),
+    "--flrst_in", str(restart_in_file),
     "--pth_out", str(pthrst_out),
     "--flrst_out", str(flrst_out),
   ]
 
-  if flrst_out is not None:
-    cmd_snitd += ["--flrst_out", flrst_out]
-
   subprocess.run(cmd_snitd, check=True)
 
+  # Update current restart after successful insertion.
+  restart_in_dir  = pthrst_out
+  restart_in_file = flrst_out
+  fltmp_base = os.path.splitext(flrst_out)[0]
 
- 
+
+if ins_sstmom: 
+  # Adjust MOM6 SST  under sea ice
+
+  flmom_in = config_rest["mom6_names"]["flrst_in"]
+  if flmom_in is None:
+    rhr_mom_in = config_rest["mom6_names"]["rhr_in"]
+    nsec = int(rhr_mom_in * 3600)
+    flmom_in = f"{rdate_in}.{nsec:06d}.MOM.res.nc"
+
+  print(f"Running MOM6 SST update, YAML file = {fyaml}, MOM orig restart = {flmom_in}")
+
+  cmd_sst = [
+    #"python", "nochange_surfT_mom6_debug.py",
+    "python", "correct_surfT_mom6_restart.py",
+    "--flmom_in", str(flmom_in),
+    "--flice", str(restart_in_file),
+    "--rdate_out", str(rdate_out),
+    "--fyaml", str(fyaml)
+  ]
+
+  subprocess.run(cmd_sst, check=True)
+
+print("\n ==== ALL REQUESTED UPDATES COMPLETED ====\n")
+print(f"Latest CICE restart directory: {restart_in_dir}")
+print(f"Latest CICE restart file:      {restart_in_file}")
+

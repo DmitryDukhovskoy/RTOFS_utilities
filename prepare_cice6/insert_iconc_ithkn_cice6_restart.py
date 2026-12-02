@@ -11,6 +11,7 @@
   See python/prepare_cice6/interp_NSIDC_iconc_mesh025.py
                     interp_CryoSat_ithkn_antarct_mesh025.py
 
+  author: Dmitry Dukhovskoy, NOAA NWS EMC 2025
 """
 import os
 import numpy as np
@@ -353,6 +354,7 @@ dlti = 2         # N of +/- i , j indices to search for ice pnts around i0,j0
 vitot_min = 0.05    # min total ice vol m3/m2_grid, when ai_old = 0 --> ai_new > 0
 hitot_min = 0.1    # mean ice thickness over ice area: = sum(hice(n)*aice(n)) / sum(aice(n)) 
 hsnow_min = 0.01   # min snow thickness for noice --> ice case, this is m3/m2_ice 
+hsnow_max = 500.   # to avoid very thick hsnow / ice_area which will cause picard iteration crush
 print("Ice concentration insertion ...")
 for ipp in range(npnts):
   if ipp%10000 == 0:
@@ -527,8 +529,8 @@ for ipp in range(npnts):
     tice_max = sice_new*0 + Tfrz - 0.01
     qice_lr = mc6util.ice_enthalpy_BL99(tice_max, sice_new)
     qice_old = qice[varnum][:,j0,i0]
-    qice_new = np.where(ain_old < puny, qice_lr, qice_old)
-    qice_new = np.where(ain_new < puny, 0., qice_new)
+    qice_new = np.where(ain_old < puny, qice_lr, qice_old)  # fill gaps
+    qice_new = np.where(ain_new < puny, 0., qice_new)       # no enth if no ice
 
     qicen_new[varnum][:,j0,i0] = qice_new
 
@@ -538,6 +540,9 @@ for ipp in range(npnts):
     hsn_new = vstot_old / ai_new  # mean snow thickn over ice
     if hsn_new < hsnow_min:
       hsn_new = hsnow_min
+      vstot_new = hsn_new * ai_new
+    elif hsn_new > hsnow_max:
+      hsn_new = hsnow_max
       vstot_new = hsn_new * ai_new
     else:
       vstot_new = vstot_old
@@ -556,7 +561,7 @@ for ipp in range(npnts):
   # In theory, qsn_max = -rhos_Lfresh (latent heat of metling at 0C)
   # Make it a little lower to keep snow from melting right away
   #hsn_new = vsn_new / ain
-  qsn = qsnon[:,j0,i0]        # enthalpy, J/kg < 0
+  qsn = qsnon[:,j0,i0]        # enthalpy, J/m3 < 0
   qsn_min = -rhos * Lfresh + (Tmin + 0.01) * cp_ice * rhos  # enth. of the coldest possible snow
   qsn_max = -rhos * Lfresh - 0.01 * cp_ice * rhos  # a little colder than 0C snow
   qsn_tsfc = -rhos * Lfresh + tsf_new * cp_ice * rhos # snow enth for surf. T

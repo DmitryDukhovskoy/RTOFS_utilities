@@ -110,7 +110,7 @@ AI[HH >=0] = np.nan
 
 clrmp = mclrmps.colormap_ice_thkn()
 rmin = 0.
-rmax = 4.
+rmax = 3.
 clrmp.set_bad(color=[0.2, 0.2, 0.2])
 
 

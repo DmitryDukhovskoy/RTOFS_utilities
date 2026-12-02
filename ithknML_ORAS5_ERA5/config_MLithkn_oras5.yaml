@@ -58,6 +58,7 @@ PRED:
   pthit2m:   "/scratch4/NCEPDEV/land/data/ufs-land-driver/datm/ERA5/original/{YR}"
   flt2m:     "ERA5_forcing_{YR}-{MM:02d}-{DD:02d}.nc"
   pthdump:   "/scratch4/NCEPDEV/marine/Dmitry.Dukhovskoy/data/ML_emulator_ithkn/ithkn_predictions"
+  flfcst:    "{ml_model}_ithkn_ORAS5_ERA5_mesh025_{rdate}_{regn}"
 
 ml_specs:
 #   yday   - year day represented as cos(yday) + sin(yday) 

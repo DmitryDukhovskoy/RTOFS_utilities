@@ -35,6 +35,17 @@
   grid symmetr:   Arrays have different shapes depending on their staggering 
                   location on the Arakawa C grid. 
 
+1/12 -degree global 
+MOM6 grid and topo
+ mom6_vgrid.nc -> /scratch3/NCEPDEV/global/role.glopara/fix/mom6/20250128/008/mom6_vgrid.nc
+ ocean_hgrid.nc -> /scratch3/NCEPDEV/global/role.glopara/fix/mom6/20250128/008/ocean_hgrid.nc
+ ocean_mask.nc -> /scratch3/NCEPDEV/global/role.glopara/fix/mom6/20250128/008/ocean_mask.nc
+ ocean_mosaic.nc -> /scratch3/NCEPDEV/global/role.glopara/fix/mom6/20250128/008/ocean_mosaic.nc
+ ocean_topog.nc -> /scratch3/NCEPDEV/global/role.glopara/fix/mom6/20250128/008/ocean_topog.nc
+ runoff.daitren.clim.0.08deg.nc -> /scratch3/NCEPDEV/global/role.glopara/fix/mom6/20250128/008/runoff.daitren.clim.0.08deg.nc
+ sss_mom6.nc -> /scratch3/NCEPDEV/global/role.glopara/fix/mom6/20250128/008/sss_mom6.nc
+ tidal_amplitude.nc -> /scratch3/NCEPDEV/global/role.glopara/fix/mom6/20250128/008/tidal_amplitude.nc
+
 """
 import os
 import numpy as np
@@ -70,12 +81,15 @@ import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
 import mod_misc1 as mmisc
 
-pthin  = '/scratch4/NCEPDEV/stmp/Dmitry.Dukhovskoy/MOM6_CICE6_0.08global/fix'
-pthout = '/scratch4/NCEPDEV/stmp/Dmitry.Dukhovskoy/ARC0.08/topo_grid'
+#pthin  = '/scratch4/NCEPDEV/stmp/Dmitry.Dukhovskoy/MOM6_CICE6_0.08global/fix'
+#pthout = '/scratch4/NCEPDEV/stmp/Dmitry.Dukhovskoy/ARC0.08/topo_grid'
+pthin = '/scratch3/NCEPDEV/global/role.glopara/fix/mom6/20250128/008'
+pthout = '/scratch4/NCEPDEV/marine/Dmitry.Dukhovskoy/ARC0.08/topo_grid'
 f_save = True
 
 # Read Global topo:
-fltopo_in = 'depth_GLBb0.08_09m11ob2_mom6.nc'
+#fltopo_in = 'depth_GLBb0.08_09m11ob2_mom6.nc'
+fltopo_in = 'ocean_topog.nc'
 dflin = os.path.join(pthin, fltopo_in)
 
 print(f"Reading MOM6 topo: {dflin}")

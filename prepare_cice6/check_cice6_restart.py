@@ -36,15 +36,18 @@ import mod_utils as mutil
 import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
   
-rest_date = 20250103
+rest_date = 20250101
 rest_hr   = 0
 regn = 'north'
-#flrst = 'cice_model.res.20250103.00.iconc.snow.nc'
-#flrst = 'cice_model.res.20250103.00.iconc.nc'
-#flrst = '20250103.030000.cice_model.res.nc'       # original ice restart
-#flrst = 'cice_model.res.20250103.00.iconc_thkn.snow.nc'
-flrst = 'cice_restart.20250103.00.iconc_ithkn.hsnow.snphys.nc' 
+#flrst = '20260422.030000.analysis.cice_model.res.nc'  # SOCA file from Anna
+#flrst = 'rtofs_glo.20001216_00000.restart_cice.nc'
+#flrst = '20250701.030000.cice_model.res.nc'  # GDAS field
+#flrst = 'cice_restart.20250101.00.iconc_ithkn.hsnow.snphys.nc'  # ML ice thickness based on GDAS
+#flrst = 'cice_res_clim.20250101.00.iconc_ithkn.hsnow.snphys.nc'  # ML ice thickness based on GDAS
+flrst = 'cice_res_clim.20260421.00.iconc_ithkn.hsnow.snphys.nc'  # ML ice thickness based on GDAS
 
+#pthrest = '/scratch4/NCEPDEV/marine/Dmitry.Dukhovskoy/SFS_restart/20250101/ice'
+pthrest = '/scratch4/NCEPDEV/marine/Dmitry.Dukhovskoy/SFS_restart/20260421/ice'
 # ithkn - mean ice thkn per m2 of grid cell area
 # ithkn_ice - mean ice thkn per m2 of ice area
 # hsnow - mean snow depth per grid cell area
@@ -54,6 +57,8 @@ parser.add_argument("--flrst", help=f"restart file name, default={flrst}", type=
 parser.add_argument("--regn", help=f"region to plot, default={regn}", type=str)
 parser.add_argument("--fplt", help="Field to plot", 
                    choices=['iconc','ithkn','ithkn_ice','hsnow','hsnow_ice','none'], type=str)
+parser.add_argument("--lmsk", help="=1: mask land(default), =0: keep land 0",
+  choices=[0,1], default=1, type=int)
 args = parser.parse_args()
 
 flrst = args.flrst if args.flrst else flrst
@@ -61,6 +66,8 @@ regn  = args.regn if args.regn else regn
 fld_plt = args.fplt if args.fplt else None
 if fld_plt == 'none':
   fld_plt = None
+
+mask_land = args.lmsk == 1
 
 #rest_date     = args.rdate if args.rdate else rest_date
 #rest_hr       = args.rhr if args.rhr else rest_hr
@@ -124,24 +131,27 @@ with open(fyaml) as ff:
 #flrst = f"cice_model.res.{yrN}{mmN:02d}{ddN:02d}.{hrN:02d}.iconc.nc"
 #pthrest = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"],'new')
 #pthrest = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"])
-pthrest = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"],'cice6_global')
+#pthrest = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"],'cice6_global')
 #pthrest = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"],'cice6_north')
+#pthrest = '/gpfs/f6/sfs-emc/world-shared/Dmitry.Dukhovskoy/restart_CICE6_SOCA/soca2cice/enkfgdas.20260422/06/mem001/analysis/ice'
+#pthrest = '/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/RTOFS/cice_restarts/cice6'
+
 dflrst = os.path.join(pthrest,flrst)
 
 print(f"Reading {dflrst}")
 
 # Get MOM6 grid
-pthgrid = pths_ufs[node_nm]["MOM6"]["pthgrid"]
+pthgrid = "/scratch4/NCEPDEV/marine/Dmitry.Dukhovskoy/SFS_config/ocean_grids_mesh025"
 dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
 dftopo_mom = os.path.join(pthgrid, "ocean_topog.1440x1080.nc")
 
 with xarray.open_dataset(dftopo_mom) as dstopo:
   HH = dstopo['depth'].data.squeeze()
 
-HH = np.where(HH < 1.e-20, np.nan, HH)
-HH = -HH
-HH = np.where(np.isnan(HH), 1., HH)
+HH = np.where(HH < 1.e-20, 1, -HH)
 jdm, idm = HH.shape
+
+LMsk = HH >= 0
 
 LON, LAT = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
 
@@ -191,7 +201,8 @@ for k in range(1,ncat+1):
   Jerr, Ierr = np.where(Merr)
 
   # ice thicknesses within the cats cannot cross-over!!!
-  # Check hice[k+1] > hice[k], see icepack_therm_itd.F90 ITD thermodyn 
+  # i.e. hice[k] > hice[k+1] 
+  # Check this is true: hice[k+1] > hice[k], see icepack_therm_itd.F90 ITD thermodyn 
   Jdh, Idh = [], []
   if k > 1:
     dlt_hice = hice_n - hice_km1
@@ -273,6 +284,8 @@ if f_plt:
 
   hlon = LON
   hlat = LAT
+  if mask_land:
+    A2d[LMsk] = np.nan
 
   if regn == 'south':
     m = Basemap(projection='spstere',boundinglat=-55,lon_0=180,resolution='l')

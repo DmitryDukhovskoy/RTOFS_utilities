@@ -411,18 +411,18 @@ for dnmb0 in DNMB_fcst:
   Yfcst[Iconc < iconc_min] = 0
   Yfcst[SST > sst_max] = 0
 
+  pthdump = config_ml["PRED"]["pthdump"]
+  os.makedirs(pthdump, exist_ok=True)
+  fl0 = config_ml["PRED"]["flfcst"].format(ml_model=ml_model, rdate=rdate, regn=regn)
+
   if save_npz:
-    pthdump = config_ml["PRED"]["pthdump"]
-    os.makedirs(pthdump, exist_ok=True)
-    flfcst = f"{ml_model}_ithkn_ORAS5_ERA5_mesh025_{rdate}_{regn}.npz"
+    flfcst = f"{fl0}.npz"
     dflfcst = os.path.join(pthdump, flfcst)
     print(f"Saving ML fcst --> {dflfcst}")
     np.savez(dflfcst, Yfcst=Yfcst, JG=Jsub, IG=Isub, idim=idm, jdim=jdm)
 
   elif save_nc:
-    pthdump = config_ml["PRED"]["pthdump"]
-    os.makedirs(pthdump, exist_ok=True)
-    flfcst = f"{ml_model}_ithkn_ORAS5_ERA5_mesh025_{rdate}_{regn}.nc"
+    flfcst = f"{fl0}.nc"
     dflfcst = os.path.join(pthdump, flfcst)
     print(f"Saving ML fcst --> {dflfcst}")
 

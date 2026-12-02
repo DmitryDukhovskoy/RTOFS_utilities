@@ -67,17 +67,18 @@ fld_name = 'albedo'  # albedo or ithkn
 parser = argparse.ArgumentParser()
 parser.add_argument("--regn", help=f"Region to process",
                     choices=['north','south'], required=True, type=str)
-parser.add_argument("--date", help=f"YYYYMMDD of desired field", required=True, type=int) 
+parser.add_argument("--date", 
+                    help=f"List of dates YYYYMMDD to be interpolated already interp. dates skipped", 
+                    nargs="+",
+                    required=True, 
+                    type=int) 
 parser.add_argument("--fname", help=f"field to interp, default={fld_name}", type=str,
                     choices=['albedo','ithkn'])
 args = parser.parse_args()
 
 regn = args.regn if args.regn is not None else None
-date_req = args.date if args.date else None
+DATES = args.date if args.date else None
 fld_name = args.fname if args.fname else fld_name
-
-dnmb_req = mtime.dateint2datenum(date_req)  # requested date numb
-YR, MM, DD = mtime.datevec(dnmb_req)[:3]
 
     
 syst_info = os.uname()
@@ -193,146 +194,153 @@ def list_files(year, month, day, regn="north"):
 
   return files
 
+for date_req in DATES:
+  dnmb_req = mtime.dateint2datenum(date_req)  # requested date numb
+  YR, MM, DD = mtime.datevec(dnmb_req)[:3]
 
-# Supposedly, should be 2 overpasses: 4:00 and 14:00 for the Arctic Ocean local time
-# and 2:00 and 14:00 for S. Ocean - average
-url_files = list_files(YR, MM, DD, regn)
+  pthice   = os.path.join(pthdata, f'AVHRR_albedo_ithkn')
+  fliceout = f'AVHRR_{fld_name}_{date_req}_mesh025_{idim}x{jdim}_{regn}.nc'
+  dfliceout = os.path.join(pthice,fliceout)
+  if os.path.isfile(dfliceout):
+    print(f"Already exists {dfliceout}, skipping ...")
+    continue
 
-# Find 2 matching files for different times
-nfiles = len(url_files)
-assert nfiles >=2, f"{nfiles} url files found for {date_req}"
+  # Supposedly, should be 2 overpasses: 4:00 and 14:00 for the Arctic Ocean local time
+  # and 2:00 and 14:00 for S. Ocean - average
+  url_files = list_files(YR, MM, DD, regn)
 
-fl1 = url_files[0]
-hr1, _, dstmp1, cstmp1 = parse_filename(fl1)
-fl2 = None
-for fll in url_files[1:]:
-  hr2, _, dstmp2, cstmp2 = parse_filename(fll)
-  if hr2 != hr1 and dstmp2 == dstmp1 and cstmp2 == cstmp1:
-    fl2 = fll
-    break
+  # Find 2 matching files for different times
+  nfiles = len(url_files)
+  assert nfiles >=2, f"{nfiles} url files found for {date_req}"
 
-if fl2 is None:
-  raise Exception(f"Could not find 2nd time for {fl1}")
+  fl1 = url_files[0]
+  hr1, _, dstmp1, cstmp1 = parse_filename(fl1)
+  fl2 = None
+  for fll in url_files[1:]:
+    hr2, _, dstmp2, cstmp2 = parse_filename(fll)
+    if hr2 != hr1 and dstmp2 == dstmp1 and cstmp2 == cstmp1:
+      fl2 = fll
+      break
 
-print(f"Found 2 times matching {date_req}:")
-print(f"{fl1} \n{fl2}")
+  if fl2 is None:
+    raise Exception(f"Could not find 2nd time for {fl1}")
 
-if regn == 'north':
-  url = f"https://www.ncei.noaa.gov/thredds/dodsC/avhrr-polar-pathfinder-ext-files/nhem/{YR}/"
-else:
-  url = f"https://www.ncei.noaa.gov/thredds/dodsC/avhrr-polar-pathfinder-ext-files/shem/{YR}/"
+  print(f"Found 2 times matching {date_req}:")
+  print(f"{fl1} \n{fl2}")
 
-dflinp1 = os.path.join(url, fl1)
-dflinp2 = os.path.join(url, fl2)
+  if regn == 'north':
+    url = f"https://www.ncei.noaa.gov/thredds/dodsC/avhrr-polar-pathfinder-ext-files/nhem/{YR}/"
+  else:
+    url = f"https://www.ncei.noaa.gov/thredds/dodsC/avhrr-polar-pathfinder-ext-files/shem/{YR}/"
 
-if fld_name == 'albedo':
-  varnm = 'cdr_surface_albedo'
-elif fld_name == 'ithkn':
-  varnm = 'cdr_sea_ice_thickness'
+  dflinp1 = os.path.join(url, fl1)
+  dflinp2 = os.path.join(url, fl2)
 
-print(f"Reading {dflinp1}")
-with xarray.open_dataset(dflinp1) as ds_ices:
-  AA1 = ds_ices[varnm].values.squeeze()
+  if fld_name == 'albedo':
+    varnm = 'cdr_surface_albedo'
+  elif fld_name == 'ithkn':
+    varnm = 'cdr_sea_ice_thickness'
 
-print(f"Reading {dflinp2}")
-with xarray.open_dataset(dflinp2) as ds_ices:
-  AA2 = ds_ices[varnm].values.squeeze()
+  print(f"Reading {dflinp1}")
+  with xarray.open_dataset(dflinp1) as ds_ices:
+    AA1 = ds_ices[varnm].values.squeeze()
 
-if AA1.shape != LON.shape:
-  raise RuntimeError(f"Check data / lon/lat shapes")
+  print(f"Reading {dflinp2}")
+  with xarray.open_dataset(dflinp2) as ds_ices:
+    AA2 = ds_ices[varnm].values.squeeze()
 
-# Average ignoring NaNs
-Mnan1 = np.isnan(AA1)
-Mnan2 = np.isnan(AA2)
-Mvalid = ~Mnan1 | ~Mnan2  # at least 1 good value
+  if AA1.shape != LON.shape:
+    raise RuntimeError(f"Check data / lon/lat shapes")
 
-AA = np.full_like(AA1, np.nan)
+  # Average ignoring NaNs
+  Mnan1 = np.isnan(AA1)
+  Mnan2 = np.isnan(AA2)
+  Mvalid = ~Mnan1 | ~Mnan2  # at least 1 good value
 
-# Average nonnans in AA2 and AA1 or simply copy if one is NaN:
-AA[Mvalid] = (np.nan_to_num(AA1[Mvalid]) + np.nan_to_num(AA2[Mvalid])) / (
-              (~Mnan1[Mvalid]).astype(int) + (~Mnan2[Mvalid]).astype(int) 
-              )
+  AA = np.full_like(AA1, np.nan)
 
-print(f"Interpolating {fld_name} ...")
+  # Average nonnans in AA2 and AA1 or simply copy if one is NaN:
+  AA[Mvalid] = (np.nan_to_num(AA1[Mvalid]) + np.nan_to_num(AA2[Mvalid])) / (
+                (~Mnan1[Mvalid]).astype(int) + (~Mnan2[Mvalid]).astype(int) 
+                )
 
-CIint = msisrlx.interp2Dfld(AA, IMOM, JMOM, INDX, JNDX, LMsk, LON, LAT, hlon, hlat, land_mask=True)
-CIint = np.where(HH>=0, np.nan, CIint)
+  print(f"Interpolating {fld_name} ...")
 
-A3d = np.expand_dims(CIint, axis=0)
-A3d = A3d.astype('float32')
-JD = np.arange(jdim, dtype='int32')
-ID = np.arange(idim, dtype='int32')
+  CIint = msisrlx.interp2Dfld(AA, IMOM, JMOM, INDX, JNDX, LMsk, LON, LAT, hlon, hlat, land_mask=True)
+  CIint = np.where(HH>=0, np.nan, CIint)
 
-dnmb_ref = mtime.datenum([1900, 1, 1])
-DV = mtime.datevec(dnmb_ref)[:3]
-time_obs = dnmb_req - dnmb_ref
+  A3d = np.expand_dims(CIint, axis=0)
+  A3d = A3d.astype('float32')
+  JD = np.arange(jdim, dtype='int32')
+  ID = np.arange(idim, dtype='int32')
 
-darr_hi = xarray.DataArray(A3d, dims=("time","jdim","idim"),\
-                   coords={"time": [time_obs],\
-                           "jdim": JD,\
+  dnmb_ref = mtime.datenum([1900, 1, 1])
+  DV = mtime.datevec(dnmb_ref)[:3]
+  time_obs = dnmb_req - dnmb_ref
+
+  darr_hi = xarray.DataArray(A3d, dims=("time","jdim","idim"),\
+                     coords={"time": [time_obs],\
+                             "jdim": JD,\
+                             "idim": ID,})
+  darr_lon = xarray.DataArray(hlon, dims=("jdim","idim"),
+                   coords={"jdim": JD,\
                            "idim": ID,})
-darr_lon = xarray.DataArray(hlon, dims=("jdim","idim"),
-                 coords={"jdim": JD,\
-                         "idim": ID,})
-darr_lat = xarray.DataArray(hlat, dims=("jdim","idim"),
-                 coords={"jdim": JD,\
-                         "idim": ID,})
+  darr_lat = xarray.DataArray(hlat, dims=("jdim","idim"),
+                   coords={"jdim": JD,\
+                           "idim": ID,})
 
-if fld_name == 'ithkn':
-  dset_hi = xarray.Dataset({
-    "ice_thkn": darr_hi,
-    "lon": darr_lon,
-    "lat": darr_lat,
+  if fld_name == 'ithkn':
+    dset_hi = xarray.Dataset({
+      "ice_thkn": darr_hi,
+      "lon": darr_lon,
+      "lat": darr_lat,
+    })
+    dset_hi['ice_thkn'].attrs.update({
+      "long_name": "sea ice thickness from CDR AVHRR",
+      "units": "m",
+    })
+  elif fld_name == 'albedo':
+    dset_hi = xarray.Dataset({
+      "albedo": darr_hi,
+      "lon": darr_lon,
+      "lat": darr_lat,
+    })
+
+    dset_hi['albedo'].attrs.update({
+      "long_name": "ice / snow surface broadband albedo",
+      "units": "1",
+    })
+
+  dset_hi["time"].attrs.update({
+      "long_name": "time",
+      "units": f"days since {DV[0]}-{DV[1]:02d}-{DV[2]:02d}",
+      "calendar": "standard",
   })
-  dset_hi['ice_thkn'].attrs.update({
-    "long_name": "sea ice thickness from CDR AVHRR",
-    "units": "m",
-  })
-elif fld_name == 'albedo':
-  dset_hi = xarray.Dataset({
-    "albedo": darr_hi,
-    "lon": darr_lon,
-    "lat": darr_lat,
-  })
 
-  dset_hi['albedo'].attrs.update({
-    "long_name": "ice / snow surface broadband albedo",
-    "units": "1",
+  dset_hi['lon'].attrs.update({
+    "long_name": "Longitudes",
+    "units": "degrees_east",
+  })
+  dset_hi['lat'].attrs.update({
+    "long_name": "Latitudes",
+    "units": "degrees_north",
   })
 
-dset_hi["time"].attrs.update({
-    "long_name": "time",
-    "units": f"days since {DV[0]}-{DV[1]:02d}-{DV[2]:02d}",
-    "calendar": "standard",
-})
+  dset_hi.attrs.update({
+    "title": f"CDR AVHRR APP-X {fld_name} interpolated to mesh025 grid",
+    "info": "https://www.ncei.noaa.gov/access/metadata/landing-page/bin/iso?id=gov.noaa.ncdc:C01580",
+    "institution": "NOAA NWS NCEP MDC",
+    "AVHRR_file1": fl1,
+    "AVHRR_file2": fl2,
+    "source": "interp_AVHRR_albedo_ithkn_mesh025.py",
+    "contact": "dmitry.dukhovskoy@noaa.gov",
+    "region": regn,
+  })
 
-dset_hi['lon'].attrs.update({
-  "long_name": "Longitudes",
-  "units": "degrees_east",
-})
-dset_hi['lat'].attrs.update({
-  "long_name": "Latitudes",
-  "units": "degrees_north",
-})
-
-dset_hi.attrs.update({
-  "title": f"CDR AVHRR APP-X {fld_name} interpolated to mesh025 grid",
-  "info": "https://www.ncei.noaa.gov/access/metadata/landing-page/bin/iso?id=gov.noaa.ncdc:C01580",
-  "institution": "NOAA NWS NCEP MDC",
-  "AVHRR_file1": fl1,
-  "AVHRR_file2": fl2,
-  "source": "interp_AVHRR_albedo_ithkn_mesh025.py",
-  "contact": "dmitry.dukhovskoy@noaa.gov",
-  "region": regn,
-})
-
-pthice   = os.path.join(pthdata, f'AVHRR_albedo_ithkn')
-fliceout = f'AVHRR_{fld_name}_{date_req}_mesh025_{idim}x{jdim}_{regn}.nc'
-dfliceout = os.path.join(pthice,fliceout)
-print(f'Dumping interpolated {fld_name} --> {dfliceout}')
-dset_hi.to_netcdf(dfliceout,
-        encoding={var: {'_FillValue': np.float32(1e30)} for var in dset_hi.data_vars},
-        format='NETCDF4')
+  print(f'Dumping interpolated {fld_name} --> {dfliceout}')
+  dset_hi.to_netcdf(dfliceout,
+          encoding={var: {'_FillValue': np.float32(1e30)} for var in dset_hi.data_vars},
+          format='NETCDF4')
 
 
 # Plot AA1 and AA2 --> average 

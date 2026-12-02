@@ -11,6 +11,9 @@
   Here, snow depth climatology (1998-2007) from NASA SSM/I gridded fields
   are used
 
+
+  author: Dmitry Dukhovskoy, NOAA NWS EMC 2025
+
 """
 import os
 import numpy as np
@@ -134,8 +137,10 @@ def extract_suffix(fname):
       return suffix
   return None
 
-pthrest = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"],'new')
+#pthrest = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"],'new')
 #pthrest = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_da'
+pthrest = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ice/Neil_IC/GFS/mem008'
+
 pthdata = pths_ufs[node_nm]["MOM6"]["pthdata"]
 
 # CICE parameters:
@@ -167,13 +172,15 @@ hicat = np.array([0., 0.64, 1.39, 2.47, 4.57, 50.])
 # Tsfc = Tsnow in the 1 layer --> change qsnon(1)
 Tsfc_max = -1.0   
 rho_ice  = 917. 
-if regn == 'south':
-  #rho_ocean = msws.sw_dens0(32.,-1.8)  # take lower S to guarantee snow-ice interf above sea level
-  rho_ocean = 1025.
+hsnow_max = 500.   # to avoid very thick hsnow / ice_area which will cause picard iteration crush
+#rho_ocean = msws.sw_dens0(32.,-1.8)  # take lower S to guarantee snow-ice interf above sea level
+rho_ocean = 1025.
 
 # Snow depth climatology, Interpolated fields mesh025:
-pthsnow = os.path.join(pthdata,'snow_nasa','monthly_clim')
-flhsn = 'SSMI_hsnow_mnthclim_1998_2007_mesh025_1440x1080_south.nc'
+#pthsnow = os.path.join(pthdata,'snow_nasa','monthly_clim')
+#flhsn = 'SSMI_hsnow_mnthclim_1998_2007_mesh025_1440x1080_south.nc'
+pthsnow = '/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/data/hsnow_clim_combined'
+flhsn = 'hsnow_mnthclim_Cryo_ICESat2_1440x1080_north.nc'
 dflhsn = os.path.join(pthsnow,flhsn)
 print(f"Reading interpolated hsnow {dflhsn}")
 with xarray.open_dataset(dflhsn) as ds_snow:
@@ -263,6 +270,11 @@ for ipp in range(npnts):
     hsn_new = HSi[j0,i0]        # m of snow over sea ice
   else:
     hsn_new = HSi[j0,i0]*0.01   # m of snow over sea ice 
+
+  # This should not happen (target HSi assumed to be m3/m2_ice) just to make sure
+  # there is no very thick snow --> possible crash in picard iteration for very thick snow or ice
+  if hsn_new > hsnow_max:
+    hsn_new = hsnow_max
 
   # ice conc should not change except for a few locaitons to adjust snow load across cats:
   ain_new = ain.copy()
@@ -359,7 +371,7 @@ for ipp in range(npnts):
                     rho_ice=rho_ice, rho_snow=rhos, rho_ocean=rho_ocean)  
   if np.any(ice_frb < 0.):
     vin_new, ain_new, vsn_new = mc6util.adjust_ice_freeboard(vin, vsn_new, ain, hicat, \
-                    rho_ice=rho_ice, rho_snow=rhos, rho_ocean=rho_ocean) 
+                    rho_ice=rho_ice, rho_snow=rhos, rho_ocean=rho_ocean, fdebug=True) 
   else:
     vin_new = vin.copy()
 
