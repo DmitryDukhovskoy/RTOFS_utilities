@@ -1,6 +1,9 @@
 """
-  Plot histograms of ithkn daily fields 
+  Plot N histograms of ithkn daily fields 
+  averaged by months or 3-mo seasons
   from SFS runs
+
+  Wasserstein Distance - see calc_ithkn_stat.py
 
   Compare 2 distributions using Wasserstein Distance
   - Accounts for the distance between thickness categories.
@@ -89,39 +92,91 @@ def read_icethikn(dflice, Mask=None):
 
   return AA
 
-def plot_hist(ax1, hist_frac, bin_x0, edges, sttl):
+def update_ice(hice, Asum, count_hice, hmax):
+  # Truncate upper limit
+  hice[hice > hmax] = hmax
+
+  # Discard ice-free and invalid points
+  valid = np.isfinite(hice) & (hice >= 1e-3)
+
+  Asum[valid] += hice[valid]
+  count_hice[valid] += 1
+
+  return Asum, count_hice
+
+def derive_hist(Asum, count_hice, ITbins):
+  hice_mean = np.divide(
+    Asum, 
+    count_hice, 
+    out=np.full_like(Asum, np.nan, dtype=float), 
+    where=count_hice > 0
+  )
+  print(f"Mean hice={np.nanmean(hice_mean):.1f}m, max count={np.nanmax(count_hice)}")
+
+  hithkn = hice_mean[np.isfinite(hice_mean)]
+  hist, edges = np.histogram(hithkn, bins=ITbins) 
+  hist_frac = hist / hist.sum() if hist.sum() > 0 else hist
+
+  return hist_frac, edges
+
+def plot_hist(ax1, hist_frac, bin_x0, edges, sttl,
+             hist_base=None):
+  """
+  hist_base - background base distribution for comparison
+  """
+
   plt.sca(ax1)
-  
   widths = 0.98 * np.diff(edges).copy()
+
   # Make the open-ended last bin visually the same width
   widths[-1] = widths[-2]
   edges[-1] = edges[-2] + 2*(bin_x0[-1] - edges[-2])
 
-  plt.bar(bin_x0, hist_frac, width=widths, align='center', color=(0.2, 0.5, 0.8))
+  # Background: base distribution
+  if hist_base is not None:
+    ax1.stairs(
+        hist_base,
+        edges,
+        color=(0.3, 0.3, 0.3),
+        linewidth=1.5,
+        linestyle='--',
+        label='GLORYS',
+        zorder=3
+    )
 
-  # Ticks exactly at bin edges
+  # Foreground: primary distribution
+  plt.bar(
+      bin_x0, hist_frac,
+      width=widths,
+      align='center',
+      color=(0.3, 0.7, 1),
+      alpha=0.6,
+      label='Experiment',
+      zorder=2
+  )
+
   ax1.set_xticks(edges)
-
   ax1.set_xlim(-0.01, edges[-1]+0.01)
   ax1.set_ylim(0, 0.8)
 
   ax1.set_axisbelow(True)
-
   ax1.grid(
       True,
       linestyle='--',
       linewidth=0.7,
       color='gray',
-      alpha=0.5
+      alpha=0.4
   )
 
-  # Tick-label font sizes
-  ax1.tick_params(axis='x', labelsize=12)
-  ax1.tick_params(axis='y', labelsize=12)
-  #ax1.set_xlabel('ice thickness, m')
+  ax1.tick_params(axis='both', labelsize=10)
   ax1.set_title(sttl)
 
+  if hist_base is not None:
+      ax1.legend(fontsize=10)
+
   return
+
+
 
 ndays = 365
 expt_name = 'sfs_C192mx025_pondsML'  # ML, pond parameterization, 1yr runs
@@ -147,13 +202,27 @@ parser.add_argument(
   type=int,
   required=True
 )
+parser.add_argument(
+  "--glorys",
+  help="Show GLORYS ithkn distribution in the background",
+  choices=[0,1],
+  default=0,
+  type=int
+)
 parser.add_argument("--nrow", help=f"N of rows for subplots, default=N avrg groups", type=int)
+parser.add_argument(
+  "--ncol", 
+  help=f"N of columns for subplots to control size, default=N groups / nrow", 
+  default=0,
+  type=int
+)
 args = parser.parse_args()
 
 regn      = args.regn
 enmb      = args.enmb
 avrg_seas = (args.avrg == "seas") 
 TAVRG     = np.asarray(args.tavrg, dtype=int)
+show_glorys = args.glorys == 1
 
 # Expand 0 into all available averaging periods
 if 0 in TAVRG:
@@ -171,7 +240,10 @@ nrow = args.nrow if args.nrow is not None else len(TAVRG)
 if not 1 <= nrow <= len(TAVRG):
   parser.error(f"--nrow must be between 1 and {len(TAVRG)}")
 
-ncol = (len(TAVRG) + nrow - 1) // nrow
+if args.ncol == 0:
+  ncol = (len(TAVRG) + nrow - 1) // nrow
+else:
+  ncol = args.ncol
 
 syst_info = os.uname() 
 machine = syst_info.nodename
@@ -273,71 +345,66 @@ for igrp, tav in enumerate(TAVRG):
 
 print("Plotting ...")
 plt.ion()
-fig1 = plt.figure(1,figsize=(12, 9))
+fig1 = plt.figure(1,figsize=(14, 9))
 fig1.clf()  # Clear the figure
 axes = fig1.subplots(nrows=nrow, ncols=ncol, squeeze=False)
 
 fig1.subplots_adjust(
-    left=0.08,
-    right=0.95,
+    left=0.06,
+    right=0.98,
     top=0.97,
     bottom=0.11,
-    wspace=0.1,
+    wspace=0.22,
     hspace=0.2
 )
-
 
 # Only where aice > 0 (or hice > 0), i.e. discard ice-free regions
 for igrp, dmm in enumerate(DNMB_PLOT):
   DNMBS = np.concatenate(dmm)
   Asum = np.zeros((jdm, idm), dtype=float)
   count_hice = np.zeros((jdm, idm), dtype=int)
-
+  Gsum = np.zeros((jdm, idm), dtype=float)
+  count_glr = np.zeros((jdm, idm), dtype=int)
+  
   for irec, dnmb0 in enumerate(DNMBS):
     YR, MM, DD = mtime.datevec(dnmb0)[:3]
+    rdate = int(YR*10000 + MM*100 + DD)
 
     # Read daily ice thickness
     print(f"Processing {YR}/{MM}/{DD} expt{enmb:02d}...")
 
-    if enmb > 0:
-      flcice = f"iceh.{YR}-{MM:02d}-{DD:02d}.nc"
-      dflice = os.path.join(pthout_cice, flcice)
+    flcice = f"iceh.{YR}-{MM:02d}-{DD:02d}.nc"
+    dflice = os.path.join(pthout_cice, flcice)
+    if os.path.isfile(dflice):
       hice = read_icethikn(dflice, Mask=Mask)
     else:
+      print(f"Missing: {dflice}, skipping ...")
+
+    Asum, count_hice = update_ice(hice, Asum, count_hice, hmax)
+
+    if show_glorys:
       flglr = f"GLORYS_ithkn_interp_mesh025_{YR}{MM:02d}_{regn}.nc"
       dfglr = os.path.join(pthglr, flglr)
 
       if not os.path.isfile(dfglr):
-          raise RuntimeError(f"File not found: {dfglr}")
+        print(f"GLORYS is missing: {dfglr}")
+        continue
+        #raise RuntimeError(f"File not found: {dfglr}")
 
-      rdate = mtime.dnumb2rdate(dnmb0)
-      hice = read_glorys_icefld(rdate, dfglr, Mask=Mask)
+      hice_glr = read_glorys_icefld(rdate, dfglr, Mask=Mask)
+    
+      Gsum, count_glr = update_ice(hice_glr, Gsum, count_glr, hmax)
 
-    # Truncate upper limit
-    hice[hice > hmax] = hmax
-
-    # Discard ice-free and invalid points
-    valid = np.isfinite(hice) & (hice >= 1e-3)
-
-    Asum[valid] += hice[valid]
-    count_hice[valid] += 1
 
   # Plot at the end of averaging period:
   irow = igrp // ncol
   icol = igrp % ncol
   ax1 = axes[irow, icol]
 
-  hice_mean = np.divide(
-    Asum, 
-    count_hice, 
-    out=np.full_like(Asum, np.nan, dtype=float), 
-    where=count_hice > 0
-  )
-  print(f"Mean hice={np.nanmean(hice_mean):.1f}m, max count={np.nanmax(count_hice)}")
+  hist_frac, edges = derive_hist(Asum, count_hice, ITbins)
 
-  hithkn = hice_mean[np.isfinite(hice)]
-  hist, edges = np.histogram(hithkn, bins=ITbins) 
-  hist_frac = hist / hist.sum() if hist.sum() > 0 else hist
+  if show_glorys:
+    hist_glr, _ = derive_hist(Gsum, count_glr, ITbins)
 
   bin_centers = 0.5 * (edges[:-1] + edges[1:])
 
@@ -347,7 +414,10 @@ for igrp, dmm in enumerate(DNMB_PLOT):
   else:
     sttl = f"expt{enmb:02d} {mmp[0]}"
 
-  plot_hist(ax1, hist_frac, bin_centers, edges, sttl)
+  if show_glorys:
+    plot_hist(ax1, hist_frac, bin_centers, edges, sttl, hist_base=hist_glr)
+  else:
+    plot_hist(ax1, hist_frac, bin_centers, edges, sttl)
 
 
 if avrg_seas:
@@ -355,10 +425,8 @@ if avrg_seas:
 else:
   sinfo = 'Monthly average ice thickness from CICE6\n'
 
-if enmb > 0:
-  sinfo = sinfo + f"SFS expt{enmb:02d}: {expt_name} init {rdateS}\n"
-else:
-  sinfo = sinfo + f"GLORYS, init  {rdateS}\n"
+run_name = EXPTS[f"{enmb:02d}"][0]
+sinfo = sinfo + f"SFS expt{enmb:02d} {run_name}: {expt_name} init {rdateS}\n"
 
 
 #Plot colrbar
@@ -389,8 +457,7 @@ pos_info = ax4.get_position()
 bot_info = pos_info.y0
 pbtm = bot_info - 0.01
 
-btx = f' @{machine}: hist_SFS_ithkn_Nsbplt.py'
-#bottom_text(btx, pos=[0.02,0.02], fsz=8)
+btx = f' @{machine}: hist_ithkn_Wess_SFS.py'
 bottom_text(btx, pos=[0.02, pbtm], fsz=8)
 
 

@@ -4,6 +4,7 @@
 import os
 import numpy as np
 import matplotlib.pyplot as plt
+import datetime
 
 def bottom_text(btx, gtdir='RTOFS_utilities', \
                 ipwd=1, pos=[0.05, 0.05], fsz=8, f_short=False):
@@ -25,6 +26,125 @@ def bottom_text(btx, gtdir='RTOFS_utilities', \
   plt.text(pos[0],pos[1],btnm,horizontalalignment='left',
          transform=plt.gcf().transFigure, fontsize=fsz)
   return
+
+def parse_rdate(rdate):
+  """
+  Derive date fields from rtofs string
+  """
+  if not isinstance(rdate, str):
+    rdate = str(rdate)
+
+  ll = len(rdate)
+  yr = int(rdate[0:4])
+  mo = int(rdate[4:6])
+  md = int(rdate[6:8])
+  if ll<10:
+    hr = 0
+  else:
+    hr = int(rdate[8:10])
+
+  return yr, mo, md, hr
+
+def set_month_tick_labels(sdate, edate, show15=False, frmt="%d/%m/%y"):
+  """
+  Set monthly xticks and labels
+  sdate, edate: start/ end dates in format YYYYMMDD
+
+  frmt - format of the labels
+         %d/%m/%y = 12/24/26
+         %b %-d\n%Y = Jan 7
+                      2025
+  Output:
+    xticks : list
+        Tick positions in days relative to sdate.
+    xtick_labels : list
+        Corresponding tick labels.
+
+  """
+  yrS, mmS, ddS, _ = parse_rdate(sdate)
+  yrE, mmE, ddE, _ = parse_rdate(edate)
+   
+  start_date = datetime.datetime(yrS, mmS, ddS)
+  end_date = datetime.datetime(yrE, mmE, ddE) 
+
+  if end_date < start_date:
+    raise ValueError("edate must be greater than or equal to sdate")
+
+  Ndays = (end_date - start_date).days
+
+  # Start from the first day of the month
+  day0 = start_date.replace(day=1)
+
+  xticks = []
+  xtick_labels = []
+
+  while day0 <= end_date:
+    # 1st of the month
+    dates = [day0]
+
+    # 15th of the month
+    if show15:
+      dates.append(day0.replace(day=15))
+
+    for date in dates:
+      xt = (date - start_date).days
+
+      if 0 <= xt <= Ndays:
+        xticks.append(xt)
+        xtick_labels.append(date.strftime(frmt))
+
+    # Next month
+    if day0.month == 12:
+      day0 = day0.replace(year=day0.year + 1, month=1)
+    else:
+      day0 = day0.replace(month=day0.month + 1)
+
+  return xticks, xtick_labels
+
+def set_day_tick_labels(sdate, edate, nskip=1, frmt="%d/%m/%y"):
+  """
+  Set daily x-tick positions and selectively display labels.
+
+  sdate, edate : str or int
+      Start and end dates in YYYYMMDD format.
+  nskip : int
+      Display a label every nskip days.
+      For example, nskip=5 displays labels every 5 days.
+  frmt : str
+      Date format for tick labels.
+
+  Output:
+  xticks : list
+      Daily tick positions in days relative to sdate.
+  xtick_labels : list
+      Corresponding labels (empty for skipped days).
+  """
+  yrS, mmS, ddS, _ = parse_rdate(sdate)
+  yrE, mmE, ddE, _ = parse_rdate(edate)
+
+  start_date = datetime.datetime(yrS, mmS, ddS)
+  end_date = datetime.datetime(yrE, mmE, ddE)
+
+  if end_date < start_date:
+    raise ValueError("edate must be greater than or equal to sdate")
+
+  if nskip < 1:
+    raise ValueError("nskip must be >= 1")
+
+  Ndays = (end_date - start_date).days
+
+  xticks = list(range(Ndays + 1))
+  xtick_labels = []
+
+  for i in xticks:
+    if i % nskip == 0:
+      date = start_date + datetime.timedelta(days=i)
+      xtick_labels.append(date.strftime(frmt))
+    else:
+      xtick_labels.append("")
+
+  return xticks, xtick_labels
+
 
 def colorbar_horiz(fig1, ax1, img, rmin=None, rmax=None, 
         cb_height=0.016, cb_gap=0.016, nticks=11, fontsz=12, 

@@ -36,7 +36,7 @@ sys.path.extend([
 ])
 
 
-from mod_utils_fig import bottom_text
+from mod_utils_fig import bottom_text, set_month_tick_labels, set_day_tick_labels
 import mod_time as mtime
 import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
@@ -283,7 +283,16 @@ for enmb in ENMBS:
     flglr = f"GLORYS_ithkn_interp_mesh025_{YR}{MM:02d}_{regn}.nc"
     dfglr = os.path.join(pthglr, flglr)
     if not os.path.isfile(dfglr):
-      raise RuntimeError(f"File not found: {dfglr}")
+      #raise RuntimeError(f"File not found: {dfglr}")
+      print(f"Missing GLORYS file: {dfglr}")
+  
+      irec += 1
+      RMSE[irec,iens] = np.nan
+      if track_prst:
+        if Aprst is  None:
+          iprst += 1
+        RMSEp[irec,iprst] = np.nan
+      continue
 
     AI = read_glorys_icefld(rdate, dfglr, HH)
 
@@ -322,52 +331,23 @@ CLRS = mgfscice.sens_tests_colors()
 print("Plotting ...")
 
 XT = RECS - np.floor(RECS[0])
-DV0 = mtime.datevec(RECS[0])
-yr0, mm0, dd0 = DV0[:3]
-ndays = np.floor(XT[-1] - XT[0])
-start_date = datetime.datetime(yr0, mm0, dd0)  
-end_date = start_date + datetime.timedelta(days=XT[-1])
-day0 = start_date
-xticks = []
-xtick_labels = []
-N = 40  # threshold
-
-if ndays < N:
-  # Daily ticks
-  day0 = start_date
-  while day0 <= end_date:
-    xt = (day0 - start_date).days
-    if 0 <= xt <= ndays:
-      xticks.append(xt)
-      xtick_labels.append(day0.strftime("%m/%d/%y"))
-    day0 += datetime.timedelta(days=1)
-else:
-  # Day 1 and 15 of the month
-  while day0 <= end_date:
-    # 1st of month
-    xt = (day0 - start_date).days
-    if 0 <= xt <= XT[-1]:
-      xticks.append(xt)
-      xtick_labels.append(day0.strftime("%m/%d/%y"))
-
-    # 15th of month
-    mid = day0.replace(day=15)
-    xt = (mid - start_date).days
-    if 0 <= xt <= XT[-1]:
-      xticks.append(xt)
-      xtick_labels.append(mid.strftime("%m/%d/%y"))
-
-    # next month
-    if day0.month == 12:
-      day0 = day0.replace(year=day0.year+1, month=1, day=1)
-    else:
-      day0 = day0.replace(month=day0.month+1, day=1)
-
-
 YRS, MMS, DDS = mtime.datevec(dnmbS)[:3]
 YRE, MME, DDE = mtime.datevec(dnmbE)[:3]
+sdate = YRS*10000 + MMS*100 + DDS
+edate = YRE*10000 + MME*100 + DDE
 
-yticks = np.arange(0.,1.5,0.05)
+N = 40  # threshold
+show15 = False
+#frmt="%m/%d/\n%Y"
+frmt="%b %-d\n%Y"
+if ndays < N:
+  # Daily ticks
+  xticks, xtick_labels = set_day_tick_labels(sdate, edate, nskip=1, frmt=frmt)
+else:
+  # Monthly ticks
+  xticks, xtick_labels = set_month_tick_labels(sdate, edate, show15=show15, frmt=frmt)
+
+yticks = np.arange(0.,1.5,0.1)
 
 sttl = f"RMSE btw ithkn GLORYS and SFS GFS expts, {regn}\n"
 sttl = sttl + f"{YR}/{MMS:02d}/{DDS:02d}-{YR}/{MME:02d}/{DDE:02d}"
@@ -375,7 +355,7 @@ sttl = sttl + f"{YR}/{MMS:02d}/{DDS:02d}-{YR}/{MME:02d}/{DDE:02d}"
 plt.ion()
 fig1 = plt.figure(1,figsize=(9,9))
 plt.clf()
-ax1 = plt.axes([0.1, 0.4, 0.8, 0.5])
+ax1 = plt.axes([0.1, 0.5, 0.8, 0.35])
 
 LNS = []
 for iens in range(nexpts):
@@ -413,15 +393,15 @@ ax1.set_yticks(yticks)
 ax1.set_ylim(yl1, yl2)
 ax1.set_xlim(XT[0]-dxl2, XT[-1]+dxl2)
 ax1.set_xticks(xticks)
-ax1.set_xticklabels(xtick_labels, rotation=60, ha='right')
+ax1.set_xticklabels(xtick_labels, rotation=0, ha='center')
 ax1.grid('on')
 #ax1.set_xlabel('Forecast days')
 ax1.set_title(sttl)
 
-ax3 = plt.axes([0.08, 0.1, 0.6, 0.2])
+ax3 = plt.axes([0.08, 0.3, 0.6, 0.2])
 lgd = plt.legend(handles=LNS, loc='lower left')
 ax3.axis('off')
 
 btx = 'calc_rmse_ithkn_SFSvsGLORYS.py'
-bottom_text(btx, pos=[0.1,0.05])
+bottom_text(btx, pos=[0.1,0.28])
 

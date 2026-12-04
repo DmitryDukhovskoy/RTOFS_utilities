@@ -203,10 +203,10 @@ def dnmb2jday(dnmb):
 
 def rdate2jday(rdate):
   """
-  Given string with rdate YYYYMMDD or YYYYMMDDHH derive year day
+  Given string or integer with rdate YYYYMMDD or YYYYMMDDHH derive year day
   """
+  rdate = str(rdate)
 
-  ll = len(rdate)
   yr = int(rdate[0:4])
   mo = int(rdate[4:6])
   md = int(rdate[6:8])
@@ -583,24 +583,25 @@ def datestr(dnmb,ldate_ref=[1,1,1], show_hr=True):
   return DSTR
 
 
-def dnumb2rdate(dnmb, ihours=False):
+def dnumb2rdate(dnmb, ihours=False, type_int=True):
   """
   Convert mat-type date number to rtofs date string
   YYYYMMDD or YYYYMMDDHR if ihours
+  type_int: returns integer otherwise string
   """
 
-  dvec = datevec(dnmb)
-#  dvec = [YR,MM,MD,HR,MN
-  YR = dvec[0]
-  MM = dvec[1]
-  MD = dvec[2]
-  HR = dvec[3]
+  YR,MM,MD,HR = datevec(dnmb)[:4]
   if ihours:
-    rdate_out = '{0:4d}{1:02d}{2:02d}{3:02d}'.format(YR,MM,MD,HR)
+    rdate_str = '{0:4d}{1:02d}{2:02d}{3:02d}'.format(YR,MM,MD,HR)
+    rdate_int = int(YR*1000000 + MM*10000 + MD*100 + HR)
   else:
-    rdate_out = '{0:4d}{1:02d}{2:02d}'.format(YR,MM,MD)
+    rdate_str = '{0:4d}{1:02d}{2:02d}'.format(YR,MM,MD)
+    rdate_int = int(YR*10000 + MM*100 + MD)
 
-  return rdate_out 
+  if type_int:
+    return rdate_int
+  else:
+    return rdate_str
   
 def dnumbTrue(dnmb0,sfx):
   """
