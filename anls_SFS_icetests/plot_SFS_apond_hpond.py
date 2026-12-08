@@ -38,9 +38,8 @@ import mod_time as mtime
 import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
 
-init_date = 20250701
 init_hr = 0
-regn = 'south'
+expt_name = 'sfs_C192mx025_pondsML'  # ML, pond parameterization, 1yr runs
 
 # Snow state variables:
 # apond, hpond - pond area (fraction of ice) and depth
@@ -49,10 +48,9 @@ regn = 'south'
 #         effective pond area fraction seen by the shortwave/albedo parameterization
 parser = argparse.ArgumentParser()
 parser.add_argument("--regn", help=f"hemisphere: north or south", required=True, type=str)
-parser.add_argument("--init", help=f"init date", choices=[20240701, 20250701], default=init_date, type=int)
 parser.add_argument("--ihr", help=f"init hour, default {init_hr}", type=int)
 parser.add_argument("--fday", help=f"forecast day to plot: 0, 1, 2, ... , =0 - init. cond.", type=int, required=True)
-parser.add_argument("--enmb", help="experiment number: 0, 1, 2, ...", required=True, type=int)
+parser.add_argument("--enmb", help="experiment number in the experiment: 0, 1, 2, ...", required=True, type=int)
 parser.add_argument(
     "--fld",
     help="Plot field",
@@ -65,8 +63,6 @@ parser.add_argument(
 args = parser.parse_args()
 
 regn      = args.regn if args.regn else regn
-init_date = args.init if args.init else init_date
-init_hr   = args.ihr if args.ihr else init_hr
 fday      = args.fday if args.fday is not None else fday
 fld_name  = args.fld
 enmb      = args.enmb
@@ -74,6 +70,27 @@ enmb      = args.enmb
 if fday < 0:
   raise RuntimeError(f"fday should be > 0")
   
+
+syst_info = os.uname() 
+machine = syst_info.nodename
+  
+if 'dtn' in machine:
+  print("Running on DTN node:", machine)
+  node_nm = "dtn"
+elif 'gaea' in machine:
+  print("Running on Gaea compute node:", machine)
+  node_nm = "gaea"
+else:
+  print("Unknown machine:", machine)
+
+fyaml = 'paths_sfs.yaml'
+with open(fyaml) as ff:
+  pths_sfs = safe_load(ff)
+
+EXPTS = pths_sfs[expt_name]
+run_name = EXPTS[f"{enmb:02d}"][0]
+init_date = EXPTS[f"{enmb:02d}"][1]
+
 # Get date:
 plot_init = fday == 0  # initial conditions
   
@@ -90,24 +107,8 @@ nsec0 = int(hr0 * 3600)
 YR,MM,DD = mtime.datevec(dnmb0)[:3]
 
 
-syst_info = os.uname() 
-machine = syst_info.nodename
-  
-if 'dtn' in machine:
-  print("Running on DTN node:", machine)
-  node_nm = "dtn"
-elif 'gaea' in machine:
-  print("Running on Gaea compute node:", machine)
-  node_nm = "gaea"
-else:
-  print("Unknown machine:", machine)
-
-fyaml = 'paths_ufs.yaml'
-with open(fyaml) as ff:
-  pths_ufs = safe_load(ff)
-
 # Get MOM6 grid
-pthgrid = pths_ufs[node_nm]["MOM6"]["pthgrid"]
+pthgrid = pths_sfs[node_nm]["MOM6"]["pthgrid"]
 dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
 dftopo_mom = os.path.join(pthgrid, "ocean_topog.1440x1080.nc")
 
@@ -116,12 +117,12 @@ hlon, hlat = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
 with xarray.open_dataset(dftopo_mom) as dstopo:
   HH = dstopo['depth'].data.squeeze()
 
-HH = np.where(HH < 1.e-20, np.nan, HH)
-HH = -HH
-HH = np.where(np.isnan(HH), 1., HH)
+if np.nanmin(HH) >= 0.:
+  HH = np.where(HH < 1.e-20, 100, -HH)
+
 jdm, idm = HH.shape
 
-pthoutp = f"/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/sfs_C192mx025_cice_test/expt{enmb:02d}/cice6"
+pthoutp = pths_sfs[node_nm]["MOM6"]["pthcice"].format(expt_name=expt_name, enmb=enmb)
 
 if plot_init:
   flinp = f"iceh_ic.{yr0}-{mm0:02d}-{dd0:02d}-{nsec0:05d}.nc"
@@ -168,11 +169,7 @@ A2d[AI < 0.01] = 0.
 clrmp.set_bad(color=[0.1, 0.1, 0.1])
 cntr_clr = [0.9,0.,1]
 
-import mod_gfs_cice_anls as mgfscice
-importlib.reload(mgfscice)
-expt_name = mgfscice.sfs_tests_info(enmb)
-
-sttl = f"{lname} {units}, SFS expt{enmb:02d} ({expt_name}) \ninit {init_date} FDAY={fday:02d}, {YR}/{MM:02d}/{DD:02d}"
+sttl = f"{lname} {units}, SFS expt{enmb:02d} ({run_name}) \ninit {init_date} FDAY={fday:02d}, {YR}/{MM:02d}/{DD:02d}"
 
 sinfo = f'melt pond daily fields, {varnm}\n'
 sinfo = sinfo + dflice

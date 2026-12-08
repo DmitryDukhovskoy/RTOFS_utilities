@@ -3,14 +3,6 @@
   averaged by months or 3-mo seasons
   from SFS runs
 
-  Wasserstein Distance - see calc_ithkn_stat.py
-
-  Compare 2 distributions using Wasserstein Distance
-  - Accounts for the distance between thickness categories.
-  - Distinguishes a small shift in thickness from a large redistribution.
-  - Sensitive to differences in both the shape and location of the distributions.
-  - Has physical units of meters when thickness is measured in meters.
-
 """
 import os
 import numpy as np
@@ -457,7 +449,7 @@ pos_info = ax4.get_position()
 bot_info = pos_info.y0
 pbtm = bot_info - 0.01
 
-btx = f' @{machine}: hist_ithkn_Wess_SFS.py'
+btx = f' @{machine}: hist_ithkn_SFS_mnthly_seasonal_GLORYS.py'
 bottom_text(btx, pos=[0.02, pbtm], fsz=8)
 
 

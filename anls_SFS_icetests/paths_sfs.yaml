@@ -72,5 +72,9 @@ sfs_C192mx025_pondsML:
   "32" : ["pondtopo CLIM", 20250401]
   "33" : ["pondtopo CLIM", 20250701]
   "34" : ["pondtopo CLIM", 20251001]
+  "41" : ["nopond", 20250101]
+  "42" : ["nopond", 20250401]
+  "43" : ["nopond", 20250701]
+  "44" : ["nopond", 20251001]
 
 

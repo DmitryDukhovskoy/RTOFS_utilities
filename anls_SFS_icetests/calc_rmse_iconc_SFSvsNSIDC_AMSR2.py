@@ -44,11 +44,70 @@ sys.path.extend([
     os.path.join(PPTHN, 'MyPython', 'mom6_utils')
 ])
 
-
-from mod_utils_fig import bottom_text
+from mod_utils_fig import bottom_text, set_month_tick_labels, set_day_tick_labels
+from mod_gfs_cice_anls import rmse2d
 import mod_time as mtime
 import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
+
+def find_start_end(EXPTS, enmb, ndays):
+  run_name = EXPTS[f"{enmb:02d}"][0]
+  init_date = EXPTS[f"{enmb:02d}"][1]
+
+  # Dates:
+  # Assumed init hour = 0
+  if init_hr > 0:
+    raise RuntimeError(f"Assumed init_hr 0, given init_hr={init_hr}, need to change code logic")
+  #dnmbS = mtime.rdate2datenum(init_date*100 + init_hr)  # init. day nmb
+  dnmbS = int(mtime.rdate2datenum(init_date*100))  # init. day nmb
+  YRS, MMS, DDS = mtime.datevec(dnmbS)[:3]
+
+  dnmbE = dnmbS + ndays
+
+  return dnmbS, dnmbE
+   
+def read_nsidc(regn, dnmb):
+  # Error in NSIDC ice concentration fields:
+  if regn == 'north':
+    NSIDC_err = mtime.datenum_v2([[2024,7,12],[2025,7,27]], ref_day0=False)
+  else:
+    NSIDC_err = np.array([])
+   
+  YR, MM, DD = mtime.datevec(dnmb)[:3]
+
+  # Interpolated NSIDC obs fields:
+  pthnsidc = os.path.join(pthdata,f"NRT_NOAA_NSIDC_seaconc/{YR}")
+  fliceout = f'NSIDC_iconc_interp_mesh025_1080x1440_{YR}{MM:02d}_{regn}.nc'
+  dfliceout = os.path.join(pthnsidc,fliceout)
+  if not os.path.isfile(dfliceout):
+    fliceout = f'NSIDC_iconc_interp_mesh025_1080x1440_{YR}{MM:02d}_global.nc'
+    dfliceout = os.path.join(pthnsidc,fliceout)
+
+  assert os.path.isfile(dfliceout), f"ice conc not found: {dfliceout}"
+
+  print(f'Loading interpolated ice conc {dfliceout}')
+  with xarray.open_dataset(dfliceout) as dsint:
+    AI = dsint['ice_conc'].isel(time=DD-1).squeeze()
+
+  if int(dnmb) in NSIDC_err:
+    # Error ice conc fields
+    AI = AI * np.nan
+
+  return AI
+
+def read_amsr2(regn, dnmb):
+  YR, MM, DD = mtime.datevec(dnmb)[:3]
+  # AMSR2 ice conc interpolated onto mesh025
+  pthamsr = os.path.join(pthdata,f"AMSR2_OSISAF_L4/{regn}/{YR}")
+  fliceout = f'AMSR2_iconc_interp_mesh025_1080x1440_{YR}{MM:02d}_{regn}.nc'
+  dfliceout = os.path.join(pthamsr,fliceout)
+  assert os.path.isfile(dfliceout), f"File not found {dfliceout}"
+  print(f'Loading interpolated ice conc {dfliceout}')
+  with xarray.open_dataset(dfliceout) as dsint:
+    AI = dsint['ice_conc'].isel(time=DD-1).squeeze()
+      
+  return AI
+
 
 init_hr = 0
 #expt_name = 'sfs_C192mx025_cice_test'
@@ -104,94 +163,20 @@ with open(fyaml) as ff:
  
 EXPTS = pths_sfs[expt_name]
 
-def find_start_end(EXPTS, enmb, ndays):
-  run_name = EXPTS[f"{enmb:02d}"][0]
-  init_date = EXPTS[f"{enmb:02d}"][1]
-
-  # Dates:
-  # Assumed init hour = 0
-  if init_hr > 0:
-    raise RuntimeError(f"Assumed init_hr 0, given init_hr={init_hr}, need to change code logic")
-  #dnmbS = mtime.rdate2datenum(init_date*100 + init_hr)  # init. day nmb
-  dnmbS = int(mtime.rdate2datenum(init_date*100))  # init. day nmb
-  YRS, MMS, DDS = mtime.datevec(dnmbS)[:3]
-
-  dnmbE = dnmbS + ndays
-
-  return dnmbS, dnmbE
-   
-def rmse2d(AA, AI):
-  """
-    RMSE of 2d fields
-  """
-  sqerr = (AA-AI)**2
- # Jice, Iice = np.where(~np.isnan(AA) & ~np.isnan(AI))
-  Jice, Iice = np.where(((AA > 1.e-3) | (AI > 1.e-3)) & ~np.isnan(AA) & ~np.isnan(AI))
-
-  Nice = len(Jice)
-  #assert(Nice>0), f"No ice grid found at {YR}/{MM:02d}/{DD:02d}"
-  if Nice > 0:
-    rmse_mo = np.sqrt(1./float(Nice)*np.sum(sqerr[Jice,Iice]))
-  else:
-   # Corrupted NSIDC field:
-   rmse_mo = np.nan
-
-  return rmse_mo
-
-def read_nsidc(regn, dnmb):
-  # Error in NSIDC ice concentration fields:
-  if regn == 'north':
-    NSIDC_err = mtime.datenum_v2([[2024,7,12],[2025,7,27]], ref_day0=False)
-  else:
-    NSIDC_err = np.array([])
-   
-  YR, MM, DD = mtime.datevec(dnmb)[:3]
-
-  # Interpolated NSIDC obs fields:
-  pthnsidc = os.path.join(pthdata,f"NRT_NOAA_NSIDC_seaconc/{YR}")
-  fliceout = f'NSIDC_iconc_interp_mesh025_1080x1440_{YR}{MM:02d}_{regn}.nc'
-  dfliceout = os.path.join(pthnsidc,fliceout)
-  if not os.path.isfile(dfliceout):
-    fliceout = f'NSIDC_iconc_interp_mesh025_1080x1440_{YR}{MM:02d}_global.nc'
-    dfliceout = os.path.join(pthnsidc,fliceout)
-
-  assert os.path.isfile(dfliceout), f"ice conc not found: {dfliceout}"
-
-  print(f'Loading interpolated ice conc {dfliceout}')
-  with xarray.open_dataset(dfliceout) as dsint:
-    AI = dsint['ice_conc'].isel(time=DD-1).squeeze()
-
-  if int(dnmb) in NSIDC_err:
-    # Error ice conc fields
-    AI = AI * np.nan
-
-  return AI
-
-def read_amsr2(regn, dnmb):
-  YR, MM, DD = mtime.datevec(dnmb)[:3]
-  # AMSR2 ice conc interpolated onto mesh025
-  pthamsr = os.path.join(pthdata,f"AMSR2_OSISAF_L4/{regn}/{YR}")
-  fliceout = f'AMSR2_iconc_interp_mesh025_1080x1440_{YR}{MM:02d}_{regn}.nc'
-  dfliceout = os.path.join(pthamsr,fliceout)
-  assert os.path.isfile(dfliceout), f"File not found {dfliceout}"
-  print(f'Loading interpolated ice conc {dfliceout}')
-  with xarray.open_dataset(dfliceout) as dsint:
-    AI = dsint['ice_conc'].isel(time=DD-1).squeeze()
-      
-  return AI
-
 # Get MOM6 grid
 pthgrid = pths_sfs[node_nm]["MOM6"]["pthgrid"]
 dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
 dftopo_mom = os.path.join(pthgrid, "ocean_topog.1440x1080.nc")
     
 hlon, hlat = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
+DX, DY = mmom6.dx_dy(hlon, hlat)
+Acell  = DX*DY*1.e-6  # km2
 
 with xarray.open_dataset(dftopo_mom) as dstopo:
   HH = dstopo['depth'].data.squeeze()
 
 if np.nanmin(HH) >= 0:
-  HH = np.where(HH < 1.e-20, np.nan, -HH)
+  HH = np.where(HH < 1.e-20, 1., -HH)
 
 jdm, idm = HH.shape
 
@@ -273,14 +258,14 @@ for enmb in ENMBS:
 
       AA = np.where(RMsk == 0, np.nan, AA)
       AI = np.where(RMsk == 0, np.nan, AI)
-      rmse_mo = rmse2d(AA, AI)
+      rmse_mo = rmse2d(AA, AI, Acell=Acell)
 
       irec += 1
       if track_prst:
         if Aprst is  None:
           Aprst = AA.copy()
           iprst += 1
-        rmse_prst = rmse2d(Aprst, AI)
+        rmse_prst = rmse2d(Aprst, AI, Acell=Acell)
         print(f"RMSE={rmse_mo:.3f}  RMSE_prst={rmse_prst:.3f}")
         RMSEp[irec,iprst] = rmse_prst
       else:
@@ -307,50 +292,21 @@ CLRS = mgfscice.sens_tests_colors()
 print("Plotting ...")
 
 XT = RECS - np.floor(RECS[0])
-DV0 = mtime.datevec(RECS[0])
-yr0, mm0, dd0 = DV0[:3]
-#ndays = int(np.floor(XT[-1] - XT[0]))
-start_date = datetime.datetime(yr0, mm0, dd0)  
-end_date = start_date + datetime.timedelta(days=XT[-1])
-day0 = start_date
-xticks = []
-xtick_labels = []
-N = 40  # threshold
-
-if ndays < N:
-  # Daily ticks
-  day0 = start_date
-  while day0 <= end_date:
-    xt = (day0 - start_date).days
-    if 0 <= xt <= ndays:
-      xticks.append(xt)
-      xtick_labels.append(day0.strftime("%m/%d/%y"))
-    day0 += datetime.timedelta(days=1)
-else:
-  # Day 1 and 15 of the month
-  while day0 <= end_date:
-    # 1st of month
-    xt = (day0 - start_date).days
-    if 0 <= xt <= XT[-1]:
-      xticks.append(xt)
-      xtick_labels.append(day0.strftime("%m/%d/%y"))
-
-    # 15th of month
-    mid = day0.replace(day=15)
-    xt = (mid - start_date).days
-    if 0 <= xt <= XT[-1]:
-      xticks.append(xt)
-      xtick_labels.append(mid.strftime("%m/%d/%y"))
-
-    # next month
-    if day0.month == 12:
-      day0 = day0.replace(year=day0.year+1, month=1, day=1)
-    else:
-      day0 = day0.replace(month=day0.month+1, day=1)
-
-
 YRS, MMS, DDS = mtime.datevec(dnmbS)[:3]
 YRE, MME, DDE = mtime.datevec(dnmbE)[:3]
+sdate = YRS*10000 + MMS*100 + DDS
+edate = YRE*10000 + MME*100 + DDE
+
+N = 40  # threshold
+show15 = False
+#frmt="%m/%d/\n%Y"
+frmt="%b %-d\n%Y"
+if ndays < N:
+  # Daily ticks
+  xticks, xtick_labels = set_day_tick_labels(sdate, edate, nskip=1, frmt=frmt)
+else:
+  # Monthly ticks
+  xticks, xtick_labels = set_month_tick_labels(sdate, edate, show15=show15, frmt=frmt)
 
 sttl = f"RMSE btw iconc {iconc_ref} and SFS GFS expts, {regn}\n"
 sttl = sttl + f"{YRS}/{MMS:02d}/{DDS:02d}-{YRE}/{MME:02d}/{DDE:02d}"
@@ -396,7 +352,7 @@ ax1.set_yticks(yticks)
 ax1.set_ylim(yl1, yl2)
 #ax1.set_xlim(XT[0], XT[-1])
 ax1.set_xticks(xticks)
-ax1.set_xticklabels(xtick_labels, rotation=60, ha='right')
+ax1.set_xticklabels(xtick_labels, rotation=0, ha='center')
 ax1.grid('on')
 #ax1.set_xlabel('Forecast days')
 ax1.set_title(sttl)

@@ -38,6 +38,56 @@ import mod_time as mtime
 import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
 
+def read_nsidc(regn, dnmb):
+  # Error in NSIDC ice concentration fields:
+  if regn == 'north':
+    NSIDC_err = mtime.datenum_v2([[2024,7,12],[2025,7,27]], ref_day0=False)
+  else:
+    NSIDC_err = np.array([])
+   
+  YR, MM, DD = mtime.datevec(dnmb)[:3]
+
+  # Interpolated NSIDC obs fields:
+  pthnsidc = os.path.join(pthdata,f"NRT_NOAA_NSIDC_seaconc/{YR}")
+  fliceout = f'NSIDC_iconc_interp_mesh025_1080x1440_{YR}{MM:02d}_global.nc'
+  dfliceout = os.path.join(pthnsidc,fliceout)
+  print(f'Loading interpolated ice conc {dfliceout}')
+  with xr.open_dataset(dfliceout) as dsint:
+    AI = dsint['ice_conc'].isel(time=DD-1).squeeze()
+
+  if int(dnmb) in NSIDC_err:
+    # Error ice conc fields
+    AI = AI * np.nan
+
+  return AI
+
+def read_amsr2(regn, dnmb):
+  YR, MM, DD = mtime.datevec(dnmb)[:3]
+  # AMSR2 ice conc interpolated onto mesh025
+  pthamsr = os.path.join(pthdata,f"AMSR2_OSISAF_L4/{regn}/{YR}")
+  fliceout = f'AMSR2_iconc_interp_mesh025_1080x1440_{YR}{MM:02d}_{regn}.nc'
+  dfliceout = os.path.join(pthamsr,fliceout)
+  assert os.path.isfile(dfliceout), f"File not found {dfliceout}"
+  print(f'Loading interpolated ice conc {dfliceout}')
+  with xr.open_dataset(dfliceout) as dsint:
+    AI = dsint['ice_conc'].isel(time=DD-1).squeeze()
+      
+  return AI
+
+def plot_field(ax1, m, xh, yh, AP_s, clrmp, rmin, rmax, regn, sttl):
+  plt.sca(ax1)
+  if regn == 'north':
+    m.drawparallels(np.arange(60, 90, 10), labels=[0,0,0,0])
+  elif regn == 'south':
+    m.drawparallels(np.arange(-80, -50, 10), labels=[0,0,0,0])
+
+  m.drawmeridians(np.arange(-180, 180, 45), labels=[0,0,0,0])
+  m.drawcoastlines()
+
+  img = ax1.pcolormesh(xh, yh, AP_s, cmap=clrmp, vmin=rmin, vmax=rmax)
+  ax1.set_title(sttl, fontsize=8)
+
+  return img
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--regn", help=f"hemisphere: north or south", required=True)
@@ -88,62 +138,9 @@ hlon, hlat = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
 with xr.open_dataset(dftopo_mom) as dstopo:
   HH = dstopo['depth'].data.squeeze()
 
-HH = np.where(HH < 1.e-20, np.nan, HH)
-HH = -HH
-HH = np.where(np.isnan(HH), 1., HH)
+if np.nanmin(HH) >= 0:
+  HH = np.where(HH < 1.e-20, 1., -HH)
 jdm, idm = HH.shape
-
-
-def read_nsidc(regn, dnmb):
-  # Error in NSIDC ice concentration fields:
-  if regn == 'north':
-    NSIDC_err = mtime.datenum_v2([[2024,7,12],[2025,7,27]], ref_day0=False)
-  else:
-    NSIDC_err = np.array([])
-   
-  YR, MM, DD = mtime.datevec(dnmb)[:3]
-
-  # Interpolated NSIDC obs fields:
-  pthnsidc = os.path.join(pthdata,f"NRT_NOAA_NSIDC_seaconc/{YR}")
-  fliceout = f'NSIDC_iconc_interp_mesh025_1080x1440_{YR}{MM:02d}_{regn}.nc'
-  dfliceout = os.path.join(pthnsidc,fliceout)
-  print(f'Loading interpolated ice conc {dfliceout}')
-  with xr.open_dataset(dfliceout) as dsint:
-    AI = dsint['ice_conc'].isel(time=DD-1).squeeze()
-
-  if int(dnmb) in NSIDC_err:
-    # Error ice conc fields
-    AI = AI * np.nan
-
-  return AI
-
-def read_amsr2(regn, dnmb):
-  YR, MM, DD = mtime.datevec(dnmb)[:3]
-  # AMSR2 ice conc interpolated onto mesh025
-  pthamsr = os.path.join(pthdata,f"AMSR2_OSISAF_L4/{regn}/{YR}")
-  fliceout = f'AMSR2_iconc_interp_mesh025_1080x1440_{YR}{MM:02d}_{regn}.nc'
-  dfliceout = os.path.join(pthamsr,fliceout)
-  assert os.path.isfile(dfliceout), f"File not found {dfliceout}"
-  print(f'Loading interpolated ice conc {dfliceout}')
-  with xr.open_dataset(dfliceout) as dsint:
-    AI = dsint['ice_conc'].isel(time=DD-1).squeeze()
-      
-  return AI
-
-def plot_field(ax1, m, xh, yh, AP_s, clrmp, rmin, rmax, regn, sttl):
-  plt.sca(ax1)
-  if regn == 'north':
-    m.drawparallels(np.arange(60, 90, 10), labels=[0,0,0,0])
-  elif regn == 'south':
-    m.drawparallels(np.arange(-80, -50, 10), labels=[0,0,0,0])
-
-  m.drawmeridians(np.arange(-180, 180, 45), labels=[0,0,0,0])
-  m.drawcoastlines()
-
-  img = ax1.pcolormesh(xh, yh, AP_s, cmap=clrmp, vmin=rmin, vmax=rmax)
-  ax1.set_title(sttl, fontsize=8)
-
-  return img
 
 clrmp = mclrmps.colormap_conc()
 rmin = 0.

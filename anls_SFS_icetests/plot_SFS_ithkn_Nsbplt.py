@@ -38,6 +38,37 @@ import mod_time as mtime
 import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
 
+def read_icefld(dflice, HH):
+  with xr.open_dataset(dflice) as dcice:
+    for varnm in ['hi_h', 'hi_d']:
+      if varnm in dcice:
+        A2d = dcice[varnm].values.squeeze()
+        break
+    else:
+      print(list(dcice.data_vars))
+      raise KeyError(f"No aice_h or aice_d in {dflice}")
+
+  A2d[HH >= 0] = np.nan
+
+  return A2d
+
+def plot_field(ax1, m, xh, yh, AP_s, clrmp, rmin, rmax, regn, dnmb, sttl):
+  YR, MM, DD = mtime.datevec(dnmb)[:3]
+  plt.sca(ax1)
+  if regn == 'north':
+    m.drawparallels(np.arange(60, 90, 10), labels=[0,0,0,0])
+  elif regn == 'south':
+    m.drawparallels(np.arange(-80, -50, 10), labels=[0,0,0,0])
+
+  m.drawmeridians(np.arange(-180, 180, 45), labels=[0,0,0,0])
+  m.drawcoastlines()
+
+  img = ax1.pcolormesh(xh, yh, AP_s, cmap=clrmp, vmin=rmin, vmax=rmax)
+  ax1.set_title(sttl, fontsize=8)
+
+  return img
+
+
 init_date = 20250701
 init_hr = 0
 regn = 'north'
@@ -99,36 +130,6 @@ HH = np.where(np.isnan(HH), 1., HH)
 jdm, idm = HH.shape
 
 pthoutp = f"/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/sfs_C192mx025_cice_test/expt{enmb:02d}/cice6"
-
-def read_icefld(dflice, HH):
-  with xr.open_dataset(dflice) as dcice:
-    for varnm in ['hi_h', 'hi_d']:
-      if varnm in dcice:
-        A2d = dcice[varnm].values.squeeze()
-        break
-    else:
-      print(list(dcice.data_vars))
-      raise KeyError(f"No aice_h or aice_d in {dflice}")
-
-  A2d[HH >= 0] = np.nan
-
-  return A2d
-
-def plot_field(ax1, m, xh, yh, AP_s, clrmp, rmin, rmax, regn, dnmb, sttl):
-  YR, MM, DD = mtime.datevec(dnmb)[:3]
-  plt.sca(ax1)
-  if regn == 'north':
-    m.drawparallels(np.arange(60, 90, 10), labels=[0,0,0,0])
-  elif regn == 'south':
-    m.drawparallels(np.arange(-80, -50, 10), labels=[0,0,0,0])
-
-  m.drawmeridians(np.arange(-180, 180, 45), labels=[0,0,0,0])
-  m.drawcoastlines()
-
-  img = ax1.pcolormesh(xh, yh, AP_s, cmap=clrmp, vmin=rmin, vmax=rmax)
-  ax1.set_title(sttl, fontsize=8)
-
-  return img
 
 clrmp = mclrmps.colormap_ice_thkn()
 rmin = 0.

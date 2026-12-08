@@ -149,6 +149,77 @@ def sfs_tests_info(enmb):
 
   return sinfo
 
+def rmse2d(AA, AI, Acell=None):
+  """
+  RMSE of 2D fields with / without grid-cell Area weights
+
+  Input:
+  AA, AI : 2D arrays
+      Reference and model ice thickness fields.
+  Acell : 2D array, optional
+      Grid-cell area for area-weighted RMSE.
+
+  Output:
+  rmse : RMSE
+  """
+
+  # Valid ice grid cells (ice in either field)
+  mask = ((AA > 1.e-3) | (AI > 1.e-3)) & \
+         np.isfinite(AA) & np.isfinite(AI)
+
+  if Acell is not None:
+    mask &= np.isfinite(Acell) & (Acell > 0)
+
+  Nice = np.count_nonzero(mask)
+
+  if Nice == 0:
+    return np.nan
+
+  sqerr = (AA[mask] - AI[mask])**2
+
+  if Acell is None:
+    rmse_mo = np.sqrt(np.mean(sqerr))
+  else:
+    weights = Acell[mask]
+    rmse_mo = np.sqrt(np.sum(sqerr * weights) / np.sum(weights))
+
+  return rmse_mo
+
+def bias2d(AA, AI, Acell=None):
+  """
+  Bias of 2D fields with / without grid-cell Area weights
+
+  Input:
+  AA, AI(Reference field) : 2D arrays
+      Reference and model ice thickness fields.
+  Acell : 2D array, optional
+      Grid-cell area for area-weighted bias.
+
+  Output:
+  bias = E(AA - AI): bias > 0 means AA values are biased positive wrt to AI (reference)
+  """
+
+  # Valid ice grid cells (ice in either field)
+  mask = ((AA > 1.e-3) | (AI > 1.e-3)) & \
+         np.isfinite(AA) & np.isfinite(AI)
+
+  if Acell is not None:
+    mask &= np.isfinite(Acell) & (Acell > 0)
+
+  Nice = np.count_nonzero(mask)
+
+  if Nice == 0:
+    return np.nan
+
+  err = (AA[mask] - AI[mask])
+
+  if Acell is None:
+    bias_mean = np.mean(err)
+  else:
+    weights = Acell[mask]
+    bias_mean = np.sum(err * weights) / np.sum(weights)
+
+  return bias_mean
 
 def sens_tests_colors():
   # Line colors:
@@ -157,8 +228,8 @@ def sens_tests_colors():
       [0.90, 0.17, 0.31],  # red
       [0.00, 0.62, 0.38],  # green
       [0.90, 0.60, 0.00],  # orange
-      [0.95, 0.90, 0.25],  # yellow
       [0.80, 0.47, 0.65],  # pink/violet
+      [0.95, 0.90, 0.25],  # yellow
       [0.35, 0.70, 0.90],  # light blue
       [0.50, 0.39, 0.64],  # purple
       [0.55, 0.63, 0.79],  # steel blue

@@ -37,23 +37,10 @@ sys.path.extend([
 
 
 from mod_utils_fig import bottom_text, set_month_tick_labels, set_day_tick_labels
+from mod_gfs_cice_anls import rmse2d
 import mod_time as mtime
 import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
-
-def rmse2d(AA, AI):
-  """
-    RMSE of 2d fields
-  """
-  sqerr = (AA-AI)**2
- # Jice, Iice = np.where(~np.isnan(AA) & ~np.isnan(AI))
-  Jice, Iice = np.where(((AA > 1.e-3) | (AI > 1.e-3)) & ~np.isnan(AA) & ~np.isnan(AI))
-
-  Nice = len(Jice)
-  assert(Nice>0), f"No ice grid found at {YR}/{MM:02d}/{DD:02d}"
-  rmse_mo = np.sqrt(1./float(Nice)*np.sum(sqerr[Jice,Iice]))
-
-  return rmse_mo
 
 def read_glorys_icefld(rdate, dfglr, HH):
   dnmbR = mtime.rdate2datenum(rdate*100)  # restart day nmb
@@ -185,12 +172,14 @@ dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
 dftopo_mom = os.path.join(pthgrid, "ocean_topog.1440x1080.nc")
     
 hlon, hlat = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
+DX, DY = mmom6.dx_dy(hlon, hlat)
+Acell  = DX*DY*1.e-6  # km2
 
 with xr.open_dataset(dftopo_mom) as dstopo:
   HH = dstopo['depth'].data.squeeze()
 
 if np.nanmin(HH) >= 0:
-  HH = np.where(HH < 1.e-20, np.nan, -HH)
+  HH = np.where(HH < 1.e-20, 1., -HH)
 
 jdm, idm = HH.shape
 
@@ -298,7 +287,7 @@ for enmb in ENMBS:
 
     AA = np.where(RMsk == 0, np.nan, AA)
     AI = np.where(RMsk == 0, np.nan, AI)
-    rmse_mo = rmse2d(AA, AI)
+    rmse_mo = rmse2d(AA, AI, Acell=Acell)
 
     f_check = False
     if f_check:
@@ -313,7 +302,7 @@ for enmb in ENMBS:
       if Aprst is  None:
         Aprst = AA.copy()
         iprst += 1
-      rmse_prst = rmse2d(Aprst, AI)
+      rmse_prst = rmse2d(Aprst, AI, Acell=Acell)
       print(f"RMSE={rmse_mo:.3f}  RMSE_prst={rmse_prst:.3f}")
       RMSEp[irec,iprst] = rmse_prst
     else:

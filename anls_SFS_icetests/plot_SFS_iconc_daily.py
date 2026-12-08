@@ -38,21 +38,32 @@ import mod_time as mtime
 import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
 
-init_date = 20250701
+def find_start_end(EXPTS, enmb, ndays):
+  run_name = EXPTS[f"{enmb:02d}"][0]
+  init_date = EXPTS[f"{enmb:02d}"][1]
+
+  # Dates:
+  # Assumed init hour = 0
+  if init_hr > 0:
+    raise RuntimeError(f"Assumed init_hr 0, given init_hr={init_hr}, need to change code logic")
+  #dnmbS = mtime.rdate2datenum(init_date*100 + init_hr)  # init. day nmb
+  dnmbS = int(mtime.rdate2datenum(init_date*100))  # init. day nmb
+  YRS, MMS, DDS = mtime.datevec(dnmbS)[:3]
+  
+  dnmbE = dnmbS + ndays
+  
+  return dnmbS, dnmbE
+ 
 init_hr = 0    # nominal hr, actual: -6 hrs for IAU, and -3 FHROT (f/cast hr rotation)
-regn = 'north'
+expt_name = 'sfs_C192mx025_pondsML'  # ML, pond parameterization, 1yr runs
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--regn", help=f"hemisphere: north or south, default={regn}", type=str)
-parser.add_argument("--init", help=f"init date", choices=[20240701, 20250701], default=init_date, type=int)
-parser.add_argument("--ihr", help=f"init hour, default={init_hr}", type=int)
+parser.add_argument("--regn", help=f"region to plot", choices=['north','south'], required=True)
 parser.add_argument("--fday", help=f"forecast day to plot: 0, 1, 2, ... , =0 - init. cond.", type=int, required=True)
 parser.add_argument("--enmb", help="experiment number: 0, 1, 2, ...", required=True, type=int)
 args = parser.parse_args()
 
 regn      = args.regn if args.regn else regn
-init_date = args.init if args.init else init_date
-init_hr   = args.ihr if args.ihr else init_hr
 fday      = args.fday if args.fday is not None else fday
 enmb      = args.enmb 
 
@@ -62,18 +73,6 @@ if fday < 0:
 # Get date:
 plot_init = fday == 0  # initial conditions
 
-dnmbI = mtime.rdate2datenum(init_date*100+init_hr)  # init. day nmb
-YRI,MMI,DDI,hrI = mtime.datevec(dnmbI, round_hrs=True)[:4]
-
-if plot_init:
-  dnmb0 = dnmbI
-else:
-  dnmb0 = dnmbI + fday-1                              # day to plot
-
-yr0,mm0,dd0,hr0 = mtime.datevec(dnmb0, round_hrs=True)[:4]
-nsec0 = int(hr0 * 3600)
-YR,MM,DD = mtime.datevec(dnmb0)[:3]
-  
 syst_info = os.uname() 
 machine = syst_info.nodename
   
@@ -89,9 +88,24 @@ else:
 fyaml = 'paths_sfs.yaml'
 with open(fyaml) as ff:
   pths_sfs = safe_load(ff)
+
+EXPTS = pths_sfs[expt_name]
+
+dnmbI, _ = find_start_end(EXPTS, enmb, 1)
+YRI, MMI, DDI, hrI = mtime.datevec(dnmbI, round_hrs=True)[:4]
+
+if plot_init:
+  dnmb0 = dnmbI
+else:
+  dnmb0 = dnmbI + fday-1                              # day to plot
+
+yr0, mm0, dd0, hr0 = mtime.datevec(dnmb0, round_hrs=True)[:4]
+nsec0 = int(hr0 * 3600)
+YR,MM,DD = mtime.datevec(dnmb0)[:3]
+
+init_date = YR*10000 + MM*100 + DD
     
 pthgrid = pths_sfs[node_nm]["MOM6"]["pthgrid"]
-pthoutp = f"/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/sfs_C192mx025_cice_test/expt{enmb:02d}/cice6"
 
 dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
 dftopo_mom = os.path.join(pthgrid, "ocean_topog.1440x1080.nc")
@@ -101,14 +115,15 @@ hlon, hlat = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
 with xarray.open_dataset(dftopo_mom) as dstopo:
   HH = dstopo['depth'].data.squeeze()
 
-HH = np.where(HH < 1.e-20, np.nan, HH)
-HH = -HH
-HH = np.where(np.isnan(HH), 1., HH)
+if np.nanmin(HH) >= 0.:
+  HH = np.where(HH < 1.e-20, 100, -HH)
 
 jdm, idm = HH.shape
 
 # Get date:
 plot_init = fday == 0  # initial conditions
+
+pthout_cice = pths_sfs[node_nm]["MOM6"]["pthcice"].format(expt_name=expt_name, enmb=enmb)
 
 if plot_init:
   flinp = f"iceh_ic.{yr0}-{mm0:02d}-{dd0:02d}-{nsec0:05d}.nc"
@@ -116,7 +131,7 @@ else:
   flinp = f"iceh.{yr0}-{mm0:02d}-{dd0:02d}.nc"
 varnm = 'aice_d'
 
-dflice = os.path.join(pthoutp,flinp)
+dflice = os.path.join(pthout_cice,flinp)
 
 print(f"Processing {YR}/{MM}/{DD} {hr0:02d}:00, SFS init {YRI}/{MMI:02d}/{DDI:02d} {hrI:02d}:00\n{dflice}")
 with xarray.open_dataset(dflice) as dcice:
@@ -132,11 +147,8 @@ rmin = 0.
 rmax = 1.
 clrmp.set_bad(color=[0.1, 0.1, 0.1])
 
-import mod_gfs_cice_anls as mgfscice
-importlib.reload(mgfscice)
-expt_name = mgfscice.sfs_tests_info(enmb)
-
-sttl = f"iconc SFS expt{enmb:02d} ({expt_name}) init {init_date}\n lead time={fday:02d}, {YR}/{MM:02d}/{DD:02d}"
+run_name = EXPTS[f"{enmb:02d}"][0] 
+sttl = f"iconc SFS expt{enmb:02d} ({run_name}) init {init_date}\n lead time={fday:02d}, {YR}/{MM:02d}/{DD:02d}"
 
 sinfo = f'daily average ice concentration from CICE6, {varnm}\n'
 sinfo = sinfo + dflice

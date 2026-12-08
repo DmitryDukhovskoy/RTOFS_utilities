@@ -35,7 +35,7 @@ sys.path.extend([
 ])
 
 
-from mod_utils_fig import bottom_text
+from mod_utils_fig import bottom_text, set_month_tick_labels, set_day_tick_labels
 import mod_time as mtime
 import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
@@ -72,21 +72,21 @@ def find_start_end(EXPTS, enmb, ndays):
 
   return dnmbS, dnmbE
 
-def calc_hice_stats(AA):
-  """Calculate spatial statistics of an ice-thickness field."""
+def calc_hice_stats(AA, QRT=(10, 25, 50, 75, 90)):
+  """Calculate spatial statistics of an ice-thickness field.
+  Note, for boxplot middle value must be 50th percentile to make sense
+
+  Returns percentiles specified by QRT, followed by the mean.
+  """
 
   vals = AA[np.isfinite(AA)]
-  if vals.size == 0:
-    return np.full(NSTAT, np.nan)
 
-  return np.array([
-      np.percentile(vals, 10),
-      np.percentile(vals, 25),
-      np.median(vals),
-      np.percentile(vals, 75),
-      np.percentile(vals, 90),
-      np.mean(vals)
-  ])
+  if vals.size == 0:
+      return np.full(len(QRT) + 1, np.nan)
+
+  stats = np.percentile(vals, QRT)
+  return np.append(stats, np.mean(vals))
+
 
 def init_monthly_accum(AA):
   asum = np.zeros_like(AA, dtype=float)
@@ -332,53 +332,21 @@ CLRS = mgfscice.sens_tests_colors()
 print("Plotting ...")
 
 XT = RECS - np.floor(RECS[0])
-DV0 = mtime.datevec(RECS[0])
-yr0, mm0, dd0 = DV0[:3]
-ndays = np.floor(XT[-1] - XT[0])
-start_date = datetime.datetime(yr0, mm0, dd0)  
-end_date = start_date + datetime.timedelta(days=XT[-1])
-day0 = start_date
-xticks = []
-xtick_labels = []
-xtick_mo = []
-N = 40  # threshold
-
-if ndays < N:
-  # Daily ticks
-  day0 = start_date
-  while day0 <= end_date:
-    xt = (day0 - start_date).days
-    if 0 <= xt <= ndays:
-      xticks.append(xt)
-      xtick_labels.append(day0.strftime("%m/%d/%y"))
-    day0 += datetime.timedelta(days=1)
-else:
-  # Day 1 and 15 of the month
-  while day0 <= end_date:
-    # 1st of month
-    xt = (day0 - start_date).days
-    if 0 <= xt <= XT[-1]:
-      xticks.append(xt)
-      xtick_labels.append(day0.strftime("%m/%d/%y"))
-
-    # 15th of month
-    mid = day0.replace(day=15)
-    xt = (mid - start_date).days
-    if 0 <= xt <= XT[-1]:
-      xticks.append(xt)
-      xtick_labels.append(mid.strftime("%m/%d/%y"))
-      xtick_mo.append(mid.strftime("%y/%m"))
-
-    # next month
-    if day0.month == 12:
-      day0 = day0.replace(year=day0.year+1, month=1, day=1)
-    else:
-      day0 = day0.replace(month=day0.month+1, day=1)
-
-
-
 YRS, MMS, DDS = mtime.datevec(dnmbS)[:3]
 YRE, MME, DDE = mtime.datevec(dnmbE)[:3]
+sdate = YRS*10000 + MMS*100 + DDS
+edate = YRE*10000 + MME*100 + DDE
+
+N = 40  # threshold
+show15 = False
+#frmt="%m/%d/\n%Y"
+frmt="%b %-d\n%Y"
+if ndays < N:
+  # Daily ticks
+  xticks, xtick_labels = set_day_tick_labels(sdate, edate, nskip=1, frmt=frmt)
+else:
+  # Monthly ticks
+  xticks, xtick_labels = set_month_tick_labels(sdate, edate, show15=show15, frmt=frmt)
 
 
 sttl = f"Mean ithkn SFS expts, {regn}"
@@ -461,7 +429,7 @@ for iexp in range(nexpts):
   )
 
 ax2.set_xticks(np.arange(1, nmonths+1))
-ax2.set_xticklabels(xtick_mo)
+ax2.set_xticklabels(xtick_labels)
 ax2.set_ylabel('Ice thickness (m)')
 ax2.grid(axis='y', alpha=0.3)
 
