@@ -9,7 +9,6 @@
   - Sensitive to differences in both the shape and location of the distributions.
   - Has physical units of meters when thickness is measured in meters.
 
-  Ice bias, 
 """
 import os
 import numpy as np
@@ -118,7 +117,7 @@ def avrg_hithkn(Asum, count_hice):
 
   return hithkn
 
-def calc_percentiles(AA, QRT=(10, 25, 50, 75, 90), mean=False):
+def calc_percentiles(AA, QRT=(10, 25, 50, 75, 90)):
   """
   Calculate spatial statistics of an ice-thickness field.
   Returns percentiles specified by QRT, followed by the mean.
@@ -127,14 +126,10 @@ def calc_percentiles(AA, QRT=(10, 25, 50, 75, 90), mean=False):
   vals = AA[np.isfinite(AA)]
 
   if vals.size == 0:
-    return np.full(len(QRT) + 1, np.nan)
+    return np.full(len(QRT), np.nan)
 
   stats = np.percentile(vals, QRT)
-  if mean:
-    return np.append(stats, np.mean(vals))
-  else:
-    return stats
-
+  return stats
 
 ndays = 365
 expt_name = 'sfs_C192mx025_pondsML'  # ML, pond parameterization, 1yr runs
@@ -522,7 +517,7 @@ ax1.grid('on', alpha=0.3)
 
 # Add GLORYS to legend
 ln1, = ax1.plot([], [], '-', linewidth=2,
-  color=CLRS[nbxs, :], label='GLORYS')
+  color=CLRS[nbxs-1, :], label='GLORYS')
 LNS.append(ln1)
 
 

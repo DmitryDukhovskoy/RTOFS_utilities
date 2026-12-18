@@ -37,6 +37,7 @@ from mod_utils_fig import bottom_text
 import mod_time as mtime
 import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
+import mod_gfs_cice_anls as mgfscice
 
 def read_icefld(dflice, HH):
   with xr.open_dataset(dflice) as dcice:
@@ -69,34 +70,33 @@ def plot_field(ax1, m, xh, yh, AP_s, clrmp, rmin, rmax, regn, dnmb, sttl):
   return img
 
 
-init_date = 20250701
 init_hr = 0
-regn = 'north'
+expt_name = 'sfs_C192mx025_pondsML'  # ML, pond parameterization, 1yr runs
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--regn", help=f"hemisphere: north or south, default={regn}", type=str)
-parser.add_argument("--init", help=f"init date", choices=[20240701, 20250701], default=init_date, type=int)
-parser.add_argument("--ihr", help=f"init hour, default {init_hr}", type=int)
-parser.add_argument("--fday", help=f"forecast day to plot: 0, 1, 2, ... , =0 - init. cond.", 
-                    nargs="+",
-                    type=int, 
-                    required=True)
+parser.add_argument("--regn", help=f"hemisphere: north or south", required=True)
+date_group = parser.add_mutually_exclusive_group(required=True)
+date_group.add_argument(
+  "--fday",
+  help="Option 1: Forecast days to plot: 0, 1, 2, ... (0 = initial conditions)",
+  nargs="+",
+  type=int
+)
+date_group.add_argument(
+  "--rdate",
+  help="Option 2: Actual dates to plot in YYYYMMDD format",
+  nargs="+",
+  type=int
+)
 parser.add_argument("--enmb", help="experiment number: 0, 1, 2, ...", required=True, type=int)
 parser.add_argument("--ncol", help=f"N of columns for subplots, default=N dates", type=int)
 parser.add_argument("--nrow", help=f"N of rows for subplots, default=1", type=int)
 args = parser.parse_args()
 
-regn      = args.regn if args.regn else regn
-init_date = args.init if args.init else init_date
-init_hr   = args.ihr if args.ihr else init_hr
+regn      = args.regn
 FDAYS     = args.fday
+RDATES    = args.rdate
 enmb      = args.enmb
-ncol      = args.ncol if args.ncol is not None else len(args.fday)
-nrow      = args.nrow if args.nrow is not None else 1
-
-if min(FDAYS) < 0:
-  raise RuntimeError(f"fday should be > 0")
-  
 
 syst_info = os.uname() 
 machine = syst_info.nodename
@@ -110,12 +110,45 @@ elif 'gaea' in machine:
 else:
   print("Unknown machine:", machine)
 
-fyaml = 'paths_ufs.yaml'
+fyaml = 'paths_sfs.yaml'
 with open(fyaml) as ff:
-  pths_ufs = safe_load(ff)
+  pths_sfs = safe_load(ff)
+
+EXPTS = pths_sfs[expt_name]
+run_name  = EXPTS[f"{enmb:02d}"][0]
+init_date = EXPTS[f"{enmb:02d}"][1]
+ndays     = EXPTS[f"{enmb:02d}"][2]
+
+
+dnmbI, _ = mgfscice.find_start_end(EXPTS, enmb)
+YRI, MMI, DDI, hrI = mtime.datevec(dnmbI, round_hrs=True)[:4]
+init_date = YRI*10000 + MMI*100 + DDI
+
+# Derive f/cast days if not provided:
+if FDAYS is None:
+  FDAYS = []
+  for rdate in RDATES:
+    dnmb_fcst = mtime.rdate2datenum(rdate)
+    if dnmb_fcst == dnmbI:
+      # 1st day use IC if available
+      fday = 0
+    else:
+      fday = dnmb_fcst - dnmbI + 1
+
+    FDAYS.append(fday)
+
+ndates = len(FDAYS)
+
+assert max(FDAYS) <= ndays, f"FDAYS exceed f/cast time {ndays}, FDAYS={FDAYS}" 
+
+ncol   = args.ncol if args.ncol is not None else ndates
+nrow   = args.nrow if args.nrow is not None else 1
+
+
+pthdata = pths_sfs[node_nm]["MOM6"]["pthdata"]
 
 # Get MOM6 grid
-pthgrid = pths_ufs[node_nm]["MOM6"]["pthgrid"]
+pthgrid = pths_sfs[node_nm]["MOM6"]["pthgrid"]
 dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
 dftopo_mom = os.path.join(pthgrid, "ocean_topog.1440x1080.nc")
 
@@ -124,12 +157,12 @@ hlon, hlat = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
 with xr.open_dataset(dftopo_mom) as dstopo:
   HH = dstopo['depth'].data.squeeze()
 
-HH = np.where(HH < 1.e-20, np.nan, HH)
-HH = -HH
-HH = np.where(np.isnan(HH), 1., HH)
+if np.nanmin(HH) >= 0.:
+  HH = np.where(HH < 1.e-20, 100, -HH)
 jdm, idm = HH.shape
 
-pthoutp = f"/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/sfs_C192mx025_cice_test/expt{enmb:02d}/cice6"
+pthout_cice = pths_sfs[node_nm]["MOM6"]["pthcice"].format(expt_name=expt_name, enmb=enmb)
+
 
 clrmp = mclrmps.colormap_ice_thkn()
 rmin = 0.
@@ -137,10 +170,6 @@ rmax = 3.
 
 clrmp.set_bad(color=[0.1, 0.1, 0.1])
 cntr_clr = [0.9,0.,1]
-
-import mod_gfs_cice_anls as mgfscice
-importlib.reload(mgfscice)
-expt_name = mgfscice.sfs_tests_info(enmb)
 
 
 if regn == 'south':
@@ -196,7 +225,7 @@ for iplt, fday in enumerate(FDAYS):
   else:
     flinp = f"iceh.{yr0}-{mm0:02d}-{dd0:02d}.nc"
 
-  dflice = os.path.join(pthoutp,flinp)
+  dflice = os.path.join(pthout_cice,flinp)
   print(f"Processing {YR}/{MM}/{DD} {hr0:02d}:00, SFS init {YRI}/{MMI:02d}/{DDI:02d} {hrI:02d}:00\n{dflice}")
 
   A2d = read_icefld(dflice, HH)
@@ -204,7 +233,7 @@ for iplt, fday in enumerate(FDAYS):
  
 
 sinfo = f'daily average ice thickness from CICE6\n'
-sinfo = sinfo + f"SFS expt{enmb:02d}: {expt_name}) init {init_date}\n"
+sinfo = sinfo + f"SFS expt{enmb:02d}: {run_name} init {init_date}\n"
 sinfo = sinfo + dflice
 
 #Plot colrbar

@@ -51,18 +51,48 @@ regn = 'north'
 #flrst = 'cice_restart.20250101.00.ithkn.hsnow.snphys.nc'  # ML ice thickness based on GDAS
 #flrst = '20250701.030000.cice_model.res.nc'  # GDAS field
 #flrst = '20261015.030000.cice_model.res.nc'
-flrst = 'cice_restart.20261015.00.ithkn.hsnow.snphys.nc'
+#flrst = 'cice_restart.20261015.00.ithkn.hsnow.snphys.nc'
 
+
+# Restart filename conventions
+RST_PATTERNS = {
+  'ml':     'cice_restart.{date}.{hr:02d}.ithkn.hsnow.snphys.nc',
+  'soca':   '{date}.{hr:02d}0000.analysis.cice_model.res.nc',
+  'gdas':   '{date}.{hr:02d}0000.cice_model.res.nc',
+  'rtofs':  'rtofs_glo.{date}_{hr:05d}.restart_cice.nc',
+}
 
 #pthrest = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ice/cice6_global_MLithkn_GDAS/'
 pthrest = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ice/ice.20261015'
+pthroot = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/RUNDIRS/restart_sfs_C192mx025/ice/'
 #pthrest = '/gpfs/f6/sfs-emc/proj-shared/Dmitry.Dukhovskoy/GFSv17/ice.20250701'  # GDAS
 # ithkn - mean ice thkn per m2 of grid cell area
 # ithkn_ice - mean ice thkn per m2 of ice area
 # hsnow - mean snow depth per grid cell area
 # hsnow_ice - mean snow depth per ice area 
+
 parser = argparse.ArgumentParser()
-parser.add_argument("--flrst", help=f"restart file name, default={flrst}", type=str)
+parser.add_argument(
+    "--flrst",
+    type=str,
+    default=None,
+    help="Explicit restart filename (overrides automatic filename construction)"
+)
+
+parser.add_argument(
+    "--rsttype",
+    choices=RST_PATTERNS.keys(),
+    default='ml',
+    help="Restart filename convention (default: ml)"
+)
+parser.add_argument("--rsthr", help=f"restart hour, used in file name, default=0", default=0, type=int)
+parser.add_argument("--rdate", help="restart data, optional, used for dir filename, YYYYMMDD")
+parser.add_argument(
+    "--path",
+    choices=['default', 'root'],
+    default='default',
+    help="Restart directory: default uses pthrest; root constructs pthroot + ice.rdate"
+)
 parser.add_argument("--regn", help=f"region to plot, default={regn}", type=str)
 parser.add_argument("--fplt", help="Field to plot", 
                    choices=['iconc','ithkn','ithkn_ice','hsnow','hsnow_ice','none'], type=str)
@@ -70,18 +100,41 @@ parser.add_argument("--lmsk", help="=1: mask land(default), =0: keep land 0",
   choices=[0,1], default=1, type=int)
 args = parser.parse_args()
 
-flrst = args.flrst if args.flrst else flrst
 regn  = args.regn if args.regn else regn
 fld_plt = args.fplt if args.fplt else None
+rest_hr = args.rsthr
 if fld_plt == 'none':
   fld_plt = None
+rdate = args.rdate if args.rdate else None
+path_default = args.path == "default"
 
 mask_land = args.lmsk == 1
 
-#rest_date     = args.rdate if args.rdate else rest_date
-#rest_hr       = args.rhr if args.rhr else rest_hr
-#rest_date_out = args.rdate_out if args.rdate_out else rest_date
-#rest_hr_out   = args.rhr_out if args.rhr_out else rest_hr
+# Restart date
+rdate = args.rdate
+
+# Restart directory
+if args.path == 'root':
+  if rdate is None:
+    raise RuntimeError("--rdate is required when --path root is selected")
+
+  pthrest = os.path.join(pthroot, f"ice.{rdate}")
+
+# Restart filename
+if args.flrst is not None:
+  flrst = args.flrst
+else:
+  if rdate is None:
+    raise RuntimeError("--rdate is required for automatic restart filename construction")
+
+  flrst = RST_PATTERNS[args.rsttype].format(
+    date=rdate,
+    hr=args.rsthr
+  )
+
+# Full restart pathname + file name
+dflrst = os.path.join(pthrest, flrst)
+
 
 # Get date numbers:
 # Input restart file
@@ -136,18 +189,6 @@ hicat = np.array([0., 0.64, 1.39, 2.47, 4.57, 1000.])
 fyaml = 'paths_ufs.yaml'
 with open(fyaml) as ff:
   pths_ufs = safe_load(ff)
-
-#flrst = f"cice_model.res.{yrN}{mmN:02d}{ddN:02d}.{hrN:02d}.iconc.nc"
-#pthrest = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"],'new')
-#pthrest = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"])
-#pthrest = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"],'cice6_global')
-#pthrest = os.path.join(pths_ufs[node_nm]["MOM6"]["pthrest"],'cice6_north')
-#pthrest = '/gpfs/f6/sfs-emc/world-shared/Dmitry.Dukhovskoy/restart_CICE6_SOCA/soca2cice/enkfgdas.20260422/06/mem001/analysis/ice'
-#pthrest = '/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/RTOFS/cice_restarts/cice6'
-
-dflrst = os.path.join(pthrest,flrst)
-
-print(f"Reading {dflrst}")
 
 # Get MOM6 grid
 pthgrid = pths_ufs[node_nm]["MOM6"]["pthgrid"]

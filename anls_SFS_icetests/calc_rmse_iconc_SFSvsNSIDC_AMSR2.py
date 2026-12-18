@@ -62,7 +62,7 @@ def find_start_end(EXPTS, enmb, ndays):
   dnmbS = int(mtime.rdate2datenum(init_date*100))  # init. day nmb
   YRS, MMS, DDS = mtime.datevec(dnmbS)[:3]
 
-  dnmbE = dnmbS + ndays
+  dnmbE = dnmbS + ndays - 1
 
   return dnmbS, dnmbE
    
@@ -110,12 +110,11 @@ def read_amsr2(regn, dnmb):
 
 
 init_hr = 0
-#expt_name = 'sfs_C192mx025_cice_test'
-expt_name = 'sfs_C192mx025_pondsML'  # ML, pond parameterization, 1yr runs
+expt_name = 'sfs_C192mx025_cice_test'
+#expt_name = 'sfs_C192mx025_pondsML'  # ML, pond parameterization, 1yr runs
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--regn", help="hemisphere: north or south", type=str, required=True)
-parser.add_argument("--ndays", help=f"N days to show from init date", type=int, required=True)
 parser.add_argument("--pinit", help="Show initial state if exists: 1=yes (default), 0=no", default=1, type=int)
 parser.add_argument("--icref", help="Iconc reference fields, default=nsidc",
                    choices=['nsidc','amsr2'],
@@ -137,7 +136,6 @@ parser.add_argument(
 
 args = parser.parse_args()
 regn      = args.regn 
-ndays     = args.ndays 
 pinit     = args.pinit
 ENMBS     = args.enmb 
 PRST      = args.prst if args.prst else []
@@ -162,6 +160,7 @@ with open(fyaml) as ff:
   pths_sfs = safe_load(ff)
  
 EXPTS = pths_sfs[expt_name]
+ndays     = EXPTS[f"{ENMBS[0]:02d}"][2]
 
 # Get MOM6 grid
 pthgrid = pths_sfs[node_nm]["MOM6"]["pthgrid"]
@@ -191,7 +190,7 @@ elif regn == 'north':
 
 nprst  = len(PRST)
 nexpts = len(ENMBS)
-nrecs  = ndays + 2  # extra day for IC
+nrecs  = ndays + 1  # extra day for IC
 RMSE = np.zeros((nrecs, nexpts))
 if nprst > 0:
   RMSEp = np.zeros((nrecs, nprst))
@@ -299,14 +298,18 @@ edate = YRE*10000 + MME*100 + DDE
 
 N = 40  # threshold
 show15 = False
-#frmt="%m/%d/\n%Y"
 frmt="%b %-d\n%Y"
 if ndays < N:
   # Daily ticks
+  frmt="%m/%d/%y"
   xticks, xtick_labels = set_day_tick_labels(sdate, edate, nskip=1, frmt=frmt)
+  rot=40
+  halgn = 'right'
 else:
   # Monthly ticks
   xticks, xtick_labels = set_month_tick_labels(sdate, edate, show15=show15, frmt=frmt)
+  rot=0
+  halign = 'center'
 
 sttl = f"RMSE btw iconc {iconc_ref} and SFS GFS expts, {regn}\n"
 sttl = sttl + f"{YRS}/{MMS:02d}/{DDS:02d}-{YRE}/{MME:02d}/{DDE:02d}"
@@ -350,10 +353,11 @@ yticks = np.arange(0.,1.,0.05)
  
 ax1.set_yticks(yticks)
 ax1.set_ylim(yl1, yl2)
-#ax1.set_xlim(XT[0], XT[-1])
+ax1.set_xlim(XT[0]-0.1, XT[-1] + 0.5)
 ax1.set_xticks(xticks)
-ax1.set_xticklabels(xtick_labels, rotation=0, ha='center')
+ax1.set_xticklabels(xtick_labels, rotation=rot, ha=halgn, fontsize=12)
 ax1.grid('on')
+ax1.tick_params(axis='y', labelsize=12)
 #ax1.set_xlabel('Forecast days')
 ax1.set_title(sttl)
 

@@ -38,13 +38,12 @@ import mod_time as mtime
 import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
 
-init_date = 20250701
+expt_name = "sfs_C192mx025_pondsML"
 init_hr = 0
 regn = 'north'
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--regn", help=f"hemisphere: north or south, default={regn}", type=str)
-parser.add_argument("--init", help=f"init date", choices=[20240701, 20250701], default=init_date, type=int)
+parser.add_argument("--regn", help=f"hemisphere: north or south", required=True)
 parser.add_argument("--ihr", help=f"init hour, default {init_hr}", type=int)
 parser.add_argument("--fday", help=f"forecast day to plot: 0, 1, 2, ... , =0 - init. cond.", 
                     nargs="+",
@@ -55,9 +54,7 @@ parser.add_argument("--nrow", help=f"N of rows for subplots, default=N dates", t
 parser.add_argument("--ncol", help=f"N of columns for subplots, default=1", type=int)
 args = parser.parse_args()
 
-regn      = args.regn if args.regn else regn
-init_date = args.init if args.init else init_date
-init_hr   = args.ihr if args.ihr else init_hr
+regn      = args.regn 
 FDAYS     = args.fday
 enmb      = args.enmb
 ncol      = args.ncol if args.ncol is not None else 1
@@ -79,12 +76,15 @@ elif 'gaea' in machine:
 else:
   print("Unknown machine:", machine)
 
-fyaml = 'paths_ufs.yaml'
+fyaml = 'paths_sfs.yaml'
 with open(fyaml) as ff:
-  pths_ufs = safe_load(ff)
+  pths_sfs = safe_load(ff)
+
+EXPTS = pths_sfs[expt_name]
+init_date = EXPTS[f"{enmb:02d}"][1]
 
 # Get MOM6 grid
-pthgrid = pths_ufs[node_nm]["MOM6"]["pthgrid"]
+pthgrid = pths_sfs[node_nm]["MOM6"]["pthgrid"]
 dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
 dftopo_mom = os.path.join(pthgrid, "ocean_topog.1440x1080.nc")
 
@@ -110,7 +110,7 @@ elif regn == 'south':
 else:
   raise ValueError(f"Unknown region: {regn}")
 
-pthoutp = f"/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/sfs_C192mx025_cice_test/expt{enmb:02d}/cice6"
+pthoutp = f"/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/{expt_name}/expt{enmb:02d}/cice6"
 
 ITbins = np.arange(0,5,0.5)
 ITbins[-1] = 100. 
@@ -166,7 +166,7 @@ def plot_hist(ax1,hist_frac, bin_x0, edges, sttl):
 
 import mod_gfs_cice_anls as mgfscice
 importlib.reload(mgfscice)
-expt_name = mgfscice.sfs_tests_info(enmb)
+run_name = EXPTS[f"{enmb:02d}"][0]
 
 
 print("Plotting ...")
@@ -226,7 +226,7 @@ for iplt, fday in enumerate(FDAYS):
  
 
 sinfo = f'daily average ice thickness from CICE6\n'
-sinfo = sinfo + f"SFS expt{enmb:02d}: {expt_name}) init {init_date}\n"
+sinfo = sinfo + f"SFS expt{enmb:02d}: {run_name}) init {init_date}\n"
 sinfo = sinfo + dflice
 
 #Plot colrbar

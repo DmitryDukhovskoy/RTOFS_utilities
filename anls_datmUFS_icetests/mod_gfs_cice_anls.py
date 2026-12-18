@@ -7,6 +7,7 @@ import matplotlib
 import xarray
 from copy import copy
 import matplotlib.colors as colors
+import mod_time as mtime
 
 def sens_tests_info(enmb):
   """
@@ -149,6 +150,39 @@ def sfs_tests_info(enmb):
 
   return sinfo
 
+def find_start_end(EXPTS, enmb):
+  run_name  = EXPTS[f"{enmb:02d}"][0]
+  init_date = EXPTS[f"{enmb:02d}"][1]
+  ndays     = EXPTS[f"{enmb:02d}"][2]
+
+  # Dates:
+  dnmbS = int(mtime.rdate2datenum(init_date*100))  # init. day nmb
+  YRS, MMS, DDS = mtime.datevec(dnmbS)[:3]
+
+  dnmbE = dnmbS + ndays
+  
+  return dnmbS, dnmbE
+
+def month_avrg_dnmb(EXPTS, enmb, MONTHS):
+  run_name  = EXPTS[f"{enmb:02d}"][0]
+  init_date = EXPTS[f"{enmb:02d}"][1]
+  ndays     = EXPTS[f"{enmb:02d}"][2]
+    
+  # Dates:
+  dnmbS = int(mtime.rdate2datenum(init_date*100))  # init. day nmb
+  YRS, MMS, DDS = mtime.datevec(dnmbS)[:3]
+    
+  dnmbE = dnmbS + ndays
+  RECS = np.arange(dnmbS, dnmbE+1)
+  DV= mtime.datevec1D(RECS)
+  MM = DV[1]
+ 
+  valid = np.isin(MM, MONTHS)
+
+  avrg_dates = RECS[valid] 
+ 
+  return avrg_dates
+
 def rmse2d(AA, AI, Acell=None):
   """
   RMSE of 2D fields with / without grid-cell Area weights
@@ -220,6 +254,86 @@ def bias2d(AA, AI, Acell=None):
     bias_mean = np.sum(err * weights) / np.sum(weights)
 
   return bias_mean
+
+def weighted_median(data, weights):
+  """
+  Calculate area-weighted median:
+  Find the smallest data value at which the cumulative
+  weight reaches or exceeds 50% of the total weight.
+  """
+  data = np.asarray(data).ravel()
+  weights = np.asarray(weights).ravel()
+
+  mask = np.isfinite(data) & np.isfinite(weights) & (weights > 0)
+
+  data = data[mask]
+  weights = weights[mask]
+
+  if len(data) == 0:
+    return np.nan
+
+  idx = np.argsort(data)
+
+  data = data[idx]
+  weights = weights[idx]
+
+  csum = np.cumsum(weights)
+  idx_med = np.searchsorted(csum, 0.5 * csum[-1])
+
+  return data[idx_med]
+
+def abs_diff_medmean(AA, AI, metric='median', Acell=None):
+  """
+  Absolute Difference of 2D ice fields with / without grid-cell Area weights
+
+  metric = median or mean
+
+  Input:
+  AA, AI(Reference field) : 2D arrays
+      Reference and model ice thickness fields.
+  Acell : 2D array, optional
+      Grid-cell area for area-weighted bias.
+
+  Output:
+  dlt = | stat1 - stat2 |
+  """
+
+  # Valid ice grid cells (ice in either field)
+  mask = ((AA > 1.e-3) | (AI > 1.e-3)) & \
+         np.isfinite(AA) & np.isfinite(AI)
+
+  if Acell is not None:
+    mask &= np.isfinite(Acell) & (Acell > 0)
+
+  Nice = np.count_nonzero(mask)
+
+  if Nice == 0:
+    return np.nan
+    
+  weights = Acell[mask] if Acell is not None else None
+
+  if metric == 'median':
+    if Acell is None:
+      aa_stat = np.median(AA[mask])
+      ai_stat = np.median(AI[mask])
+    else:
+      aa_stat = weighted_median(AA[mask], weights)
+      ai_stat = weighted_median(AI[mask], weights)
+  elif metric == 'mean':
+    if Acell is None:
+      aa_stat = np.mean(AA[mask])
+      ai_stat = np.mean(AI[mask])
+    else:
+      aa_stat = np.sum(AA[mask] * weights) / np.sum(weights)
+      ai_stat = np.sum(AI[mask] * weights) / np.sum(weights)
+  else:
+    raise ValueError(
+        f"Unknown metric '{metric}'. Use 'median' or 'mean'."
+    )
+  
+  abs_err = np.abs(aa_stat - ai_stat)
+
+  return abs_err
 
 def sens_tests_colors():
   # Line colors:

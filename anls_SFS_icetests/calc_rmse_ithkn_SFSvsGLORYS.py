@@ -113,14 +113,14 @@ def find_start_end(EXPTS, enmb, ndays):
   dnmbS = int(mtime.rdate2datenum(init_date*100))  # init. day nmb
   YRS, MMS, DDS = mtime.datevec(dnmbS)[:3]
 
-  dnmbE = dnmbS + ndays
+  dnmbE = dnmbS + ndays - 1
 
   return dnmbS, dnmbE
 
 
 init_hr = 0
-#expt_name = 'sfs_C192mx025_cice_test'
-expt_name = 'sfs_C192mx025_pondsML'  # ML, pond parameterization, 1yr runs
+expt_name = 'sfs_C192mx025_cice_test'
+#expt_name = 'sfs_C192mx025_pondsML'  # ML, pond parameterization, 1yr runs
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--regn", help="hemisphere: north or south", type=str, required=True)
@@ -165,6 +165,7 @@ with open(fyaml) as ff:
   pths_sfs = safe_load(ff)
 
 EXPTS = pths_sfs[expt_name]
+ndays     = EXPTS[f"{ENMBS[0]:02d}"][2]
 
 # Get MOM6 grid
 pthgrid = pths_sfs[node_nm]["MOM6"]["pthgrid"]
@@ -193,7 +194,7 @@ elif regn == 'north':
 
 nprst  = len(PRST)
 nexpts = len(ENMBS)
-nrecs  = ndays + 2  # extra day for IC
+nrecs  = ndays + 1  # extra day for IC
 RMSE = np.zeros((nrecs, nexpts))
 if nprst > 0:
   RMSEp = np.zeros((nrecs, nprst))
@@ -268,7 +269,7 @@ for enmb in ENMBS:
 
 
     # Interpolated GLORYS ithkn fields:
-    pthglr = '/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/data/GLORYS_ithkn_interp_UFSmesh025'
+    pthglr = pths_sfs[node_nm]["DATA"]["pthglr"]
     flglr = f"GLORYS_ithkn_interp_mesh025_{YR}{MM:02d}_{regn}.nc"
     dfglr = os.path.join(pthglr, flglr)
     if not os.path.isfile(dfglr):
@@ -327,14 +328,19 @@ edate = YRE*10000 + MME*100 + DDE
 
 N = 40  # threshold
 show15 = False
-#frmt="%m/%d/\n%Y"
 frmt="%b %-d\n%Y"
 if ndays < N:
   # Daily ticks
+  frmt="%m/%d/%y"
   xticks, xtick_labels = set_day_tick_labels(sdate, edate, nskip=1, frmt=frmt)
+  rot=40
+  halgn = 'right'
 else:
   # Monthly ticks
   xticks, xtick_labels = set_month_tick_labels(sdate, edate, show15=show15, frmt=frmt)
+  rot=0
+  halign = 'center'
+
 
 yticks = np.arange(0.,1.5,0.1)
 
@@ -344,7 +350,7 @@ sttl = sttl + f"{YR}/{MMS:02d}/{DDS:02d}-{YR}/{MME:02d}/{DDE:02d}"
 plt.ion()
 fig1 = plt.figure(1,figsize=(9,9))
 plt.clf()
-ax1 = plt.axes([0.1, 0.5, 0.8, 0.35])
+ax1 = plt.axes([0.1, 0.4, 0.8, 0.5])
 
 LNS = []
 for iens in range(nexpts):
@@ -377,20 +383,21 @@ if nprst > 0:
   ylP = np.nanmax(RMSEp) * 1.05
   yl2 = np.max([yl2, ylP])
 
-dxl2 = XT[-1] - XT[-2] 
+dxl2 = (XT[-1] - XT[-2]) / 2
 ax1.set_yticks(yticks)
 ax1.set_ylim(yl1, yl2)
 ax1.set_xlim(XT[0]-dxl2, XT[-1]+dxl2)
 ax1.set_xticks(xticks)
-ax1.set_xticklabels(xtick_labels, rotation=0, ha='center')
+ax1.set_xticklabels(xtick_labels, rotation=rot, ha=halgn, fontsize=12)
 ax1.grid('on')
+ax1.tick_params(axis='y', labelsize=12)
 #ax1.set_xlabel('Forecast days')
 ax1.set_title(sttl)
 
-ax3 = plt.axes([0.08, 0.3, 0.6, 0.2])
+ax3 = plt.axes([0.08, 0.1, 0.6, 0.2])
 lgd = plt.legend(handles=LNS, loc='lower left')
 ax3.axis('off')
 
 btx = 'calc_rmse_ithkn_SFSvsGLORYS.py'
-bottom_text(btx, pos=[0.1,0.28])
+bottom_text(btx, pos=[0.1,0.05])
 

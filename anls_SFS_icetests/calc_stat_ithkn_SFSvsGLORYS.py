@@ -241,7 +241,7 @@ for enmb in ENMBS:
       print(f"Missing file: {dflice}")
       continue
 
-    print(f"Reading {dflice}")
+    #print(f"Reading {dflice}")
     with xr.open_dataset(dflice) as dcice:
       for varnm in ['hi_h', 'hi_d']:
         if varnm in dcice:
@@ -389,13 +389,15 @@ ax1.set_yticks(yticks)
 ax1.set_ylim(yl1, yl2)
 ax1.set_xlim(XT[0]-dxl2, XT[-1]+dxl2)
 ax1.set_xticks(xticks)
-ax1.set_xticklabels(xtick_labels, rotation=60, ha='right')
+ax1.set_xticklabels(xtick_labels, rotation=0, ha='right')
 ax1.grid('on')
 #ax1.set_xlabel('Forecast days')
 ax1.set_title(sttl)
 
 # Plot Boxplots
 ax2 = plt.axes([0.1, 0.1, 0.8, 0.35])
+
+_, xticks_mo = set_month_tick_labels(sdate, edate, show15=False, frmt="%b\n%Y")
 
 nmonths = HIMSTAT[0].shape[0]
 width = 0.15
@@ -429,7 +431,7 @@ for iexp in range(nexpts):
   )
 
 ax2.set_xticks(np.arange(1, nmonths+1))
-ax2.set_xticklabels(xtick_labels)
+ax2.set_xticklabels(xticks_mo[:-1])
 ax2.set_ylabel('Ice thickness (m)')
 ax2.grid(axis='y', alpha=0.3)
 

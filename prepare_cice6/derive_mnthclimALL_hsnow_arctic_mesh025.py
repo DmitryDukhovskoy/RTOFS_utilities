@@ -3,6 +3,7 @@
   combining:
     CryoSat AWI + EWG for summer
     ICESat-2: laser monthly summer (May-Aug 2019-2020/2021) - snow estimates 
+    SnowModel-LG – a Lagrangian snow evolution model. 
     from Snow Models with ERA5, MERRA-2 forcing and Warren 1999 clim. 
     
     Use weights for averaging summer months

@@ -229,8 +229,8 @@ if np.any((TAVRG < 1) | (TAVRG > ntavrg)):
   parser.error(f"--tavrg values must be between 1 and {ntavrg}")
 
 nrow = args.nrow if args.nrow is not None else len(TAVRG)
-if not 1 <= nrow <= len(TAVRG):
-  parser.error(f"--nrow must be between 1 and {len(TAVRG)}")
+if not 1 <= nrow :
+  parser.error(f"--nrow must be > 1")
 
 if args.ncol == 0:
   ncol = (len(TAVRG) + nrow - 1) // nrow

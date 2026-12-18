@@ -37,75 +37,7 @@ from mod_utils_fig import bottom_text
 import mod_time as mtime
 import mod_colormaps as mclrmps
 import mod_mom6 as mmom6
-
-init_date = 20250701
-init_hr = 0
-regn = 'north'
-
-parser = argparse.ArgumentParser()
-parser.add_argument("--regn", help=f"hemisphere: north or south, default={regn}", type=str)
-parser.add_argument("--init", help=f"init date", choices=[20240701, 20250701], default=init_date, type=int)
-parser.add_argument("--icref", help="Iconc reference fields, default=nsidc",
-                   choices=['nsidc','amsr2'],
-                   default='nsidc',
-                   type=str)
-parser.add_argument("--ihr", help=f"init hour, default {init_hr}", type=int)
-parser.add_argument("--fday", help=f"forecast day to plot: 0, 1, 2, ... , =0 - init. cond.", 
-                    nargs="+",
-                    type=int, 
-                    required=True)
-parser.add_argument("--enmb", help="experiment number: 0, 1, 2, ...", required=True, type=int)
-parser.add_argument("--ncol", help=f"N of columns for subplots, default=N dates", type=int)
-parser.add_argument("--nrow", help=f"N of rows for subplots, default=1", type=int)
-args = parser.parse_args()
-
-regn      = args.regn if args.regn else regn
-init_date = args.init if args.init else init_date
-init_hr   = args.ihr if args.ihr else init_hr
-FDAYS     = args.fday
-enmb      = args.enmb
-iconc_ref = args.icref.lower()
-ncol      = args.ncol if args.ncol is not None else len(args.fday)
-nrow      = args.nrow if args.nrow is not None else 1
-
-if min(FDAYS) < 0:
-  raise RuntimeError(f"fday should be > 0")
-  
-
-syst_info = os.uname() 
-machine = syst_info.nodename
-  
-if 'dtn' in machine:
-  print("Running on DTN node:", machine)
-  node_nm = "dtn"
-elif 'gaea' in machine:
-  print("Running on Gaea compute node:", machine)
-  node_nm = "gaea"
-else:
-  print("Unknown machine:", machine)
-
-fyaml = 'paths_ufs.yaml'
-with open(fyaml) as ff:
-  pths_ufs = safe_load(ff)
-
-pthdata = pths_ufs[node_nm]["MOM6"]["pthdata"]
-
-# Get MOM6 grid
-pthgrid = pths_ufs[node_nm]["MOM6"]["pthgrid"]
-dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
-dftopo_mom = os.path.join(pthgrid, "ocean_topog.1440x1080.nc")
-
-hlon, hlat = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
-
-with xr.open_dataset(dftopo_mom) as dstopo:
-  HH = dstopo['depth'].data.squeeze()
-
-HH = np.where(HH < 1.e-20, np.nan, HH)
-HH = -HH
-HH = np.where(np.isnan(HH), 1., HH)
-jdm, idm = HH.shape
-
-pthoutp = f"/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/sfs_C192mx025_cice_test/expt{enmb:02d}/cice6"
+import mod_gfs_cice_anls as mgfscice
 
 def read_nsidc(regn, dnmb):
   # Error in NSIDC ice concentration fields:
@@ -118,7 +50,7 @@ def read_nsidc(regn, dnmb):
 
   # Interpolated NSIDC obs fields:
   pthnsidc = os.path.join(pthdata,f"NRT_NOAA_NSIDC_seaconc/{YR}")
-  fliceout = f'NSIDC_iconc_interp_mesh025_1080x1440_{YR}{MM:02d}_{regn}.nc'
+  fliceout = f'NSIDC_iconc_interp_mesh025_1080x1440_{YR}{MM:02d}_global.nc'
   dfliceout = os.path.join(pthnsidc,fliceout)
   print(f'Loading interpolated ice conc {dfliceout}')
   with xr.open_dataset(dfliceout) as dsint:
@@ -159,16 +91,113 @@ def plot_field(ax1, m, xh, yh, AP_s, clrmp, rmin, rmax, regn, dnmb, sttl):
 
   return img
 
+
+init_hr = 0
+expt_name = 'sfs_C192mx025_pondsML'  # ML, pond parameterization, 1yr runs
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--regn", help=f"Region: north or south", required=True)
+parser.add_argument(
+  "--icref", help="Iconc reference fields, default=nsidc",
+  choices=['nsidc','amsr2'],
+  default='nsidc',
+  type=str
+)
+date_group = parser.add_mutually_exclusive_group(required=True)
+date_group.add_argument(
+  "--fday",
+  help="Option 1: Forecast days to plot: 0, 1, 2, ... (0 = initial conditions)",
+  nargs="+",
+  type=int
+)
+date_group.add_argument(
+  "--rdate",
+  help="Option 2: Actual dates to plot in YYYYMMDD format",
+  nargs="+",
+  type=int
+)
+parser.add_argument("--enmb", help="experiment number: 0, 1, 2, ...", required=True, type=int)
+parser.add_argument("--ncol", help=f"N of columns for subplots, default=N dates", type=int)
+parser.add_argument("--nrow", help=f"N of rows for subplots, default=1", type=int)
+args = parser.parse_args()
+
+regn      = args.regn 
+FDAYS     = args.fday
+RDATES    = args.rdate
+enmb      = args.enmb
+iconc_ref = args.icref.lower()
+
+syst_info = os.uname() 
+machine = syst_info.nodename
+  
+if 'dtn' in machine:
+  print("Running on DTN node:", machine)
+  node_nm = "dtn"
+elif 'gaea' in machine:
+  print("Running on Gaea compute node:", machine)
+  node_nm = "gaea"
+else:
+  print("Unknown machine:", machine)
+
+fyaml = 'paths_sfs.yaml'
+with open(fyaml) as ff:
+  pths_sfs = safe_load(ff)
+
+EXPTS = pths_sfs[expt_name]
+run_name  = EXPTS[f"{enmb:02d}"][0]
+init_date = EXPTS[f"{enmb:02d}"][1]
+ndays     = EXPTS[f"{enmb:02d}"][2]
+
+
+dnmbI, _ = mgfscice.find_start_end(EXPTS, enmb)
+YRI, MMI, DDI, hrI = mtime.datevec(dnmbI, round_hrs=True)[:4]
+init_date = YRI*10000 + MMI*100 + DDI
+
+# Derive f/cast days if not provided:
+if FDAYS is None:
+  FDAYS = []
+  for rdate in RDATES:
+    dnmb_fcst = mtime.rdate2datenum(rdate)
+    if dnmb_fcst == dnmbI:
+      # 1st day use IC if available
+      fday = 0
+    else:
+      fday = dnmb_fcst - dnmbI + 1
+
+    FDAYS.append(fday)
+
+ndates = len(FDAYS)
+
+assert max(FDAYS) <= ndays, f"FDAYS exceed f/cast time {ndays}, FDAYS={FDAYS}" 
+
+ncol   = args.ncol if args.ncol is not None else ndates
+nrow   = args.nrow if args.nrow is not None else 1
+
+
+pthdata = pths_sfs[node_nm]["MOM6"]["pthdata"]
+
+# Get MOM6 grid
+pthgrid = pths_sfs[node_nm]["MOM6"]["pthgrid"]
+dfgrid_mom = os.path.join(pthgrid, "ocean_hgrid.1440x1080.nc")
+dftopo_mom = os.path.join(pthgrid, "ocean_topog.1440x1080.nc")
+
+hlon, hlat = mmom6.read_mom6grid(dfgrid_mom, grdpnt='hgrid')
+
+with xr.open_dataset(dftopo_mom) as dstopo:
+  HH = dstopo['depth'].data.squeeze()
+
+if np.nanmin(HH) >= 0.:
+  HH = np.where(HH < 1.e-20, 100, -HH)
+jdm, idm = HH.shape
+
+pthout_cice = pths_sfs[node_nm]["MOM6"]["pthcice"].format(expt_name=expt_name, enmb=enmb)
+
 clrmp = mclrmps.colormap_difference_negpos(n_white=0)
 rmin = -1.
 rmax = 1.
 
 clrmp.set_bad(color=[0.1, 0.1, 0.1])
 cntr_clr = [0.9,0.,1]
-
-import mod_gfs_cice_anls as mgfscice
-importlib.reload(mgfscice)
-expt_name = mgfscice.sfs_tests_info(enmb)
 
 
 if regn == 'south':
@@ -198,8 +227,6 @@ fig1.subplots_adjust(
     hspace=0.1
 )
 
-pthglr = '/gpfs/f6/sfs-cpu/scratch/Dmitry.Dukhovskoy/data/GLORYS_ithkn_interp_UFSmesh025'
-
 for iplt, fday in enumerate(FDAYS):
   # Get date:
   plot_init = fday == 0  # initial conditions
@@ -227,10 +254,10 @@ for iplt, fday in enumerate(FDAYS):
   else:
     flinp = f"iceh.{yr0}-{mm0:02d}-{dd0:02d}.nc"
 
-  dflice = os.path.join(pthoutp,flinp)
+  dflice = os.path.join(pthout_cice,flinp)
   print(f"Processing {YR}/{MM}/{DD} {hr0:02d}:00, SFS init {YRI}/{MMI:02d}/{DDI:02d} {hrI:02d}:00\n{dflice}")
 
-  print(f"Processing {dflice}")
+  #print(f"Processing {dflice}")
   # Different ending is handled _d (daily mean) _h (N-hr means)
   # Depending on specification in ice_in, daily mean may have _d or _h
   with xr.open_dataset(dflice) as dcice:
@@ -253,7 +280,7 @@ for iplt, fday in enumerate(FDAYS):
  
 
 sinfo = f'Difference of ice thickness: Model-{iconc_ref.upper()}\n'
-sinfo = sinfo + f"SFS expt{enmb:02d}: {expt_name}) init {init_date}\n"
+sinfo = sinfo + f"SFS expt{enmb:02d}: {run_name} init {init_date}\n"
 sinfo = sinfo + dflice
 
 #Plot colrbar
