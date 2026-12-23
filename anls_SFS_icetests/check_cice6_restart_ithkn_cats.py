@@ -1,0 +1,1 @@
+../prepare_cice6/check_cice6_restart_ithkn_cats.py

@@ -1,5 +1,5 @@
 """
-  Check restart CICE6
+Check restart CICE6
 """
 import os
 import numpy as np

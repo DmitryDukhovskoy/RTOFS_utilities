@@ -1141,35 +1141,252 @@ def ice_enthalpy_to_temp(qice0, sice, c0=2106., L0=3.34e5, rho_ice=917., Cw=4218
 
   return Tice
 
-def check_ithkn_cats(hicat, hin_new, ain_new):
+def check_ithkn_cats(hicat, hin_new, ain_new, aice_tol=1.e-12):
   """
-    Check if new ice thicknesses hin_new are correctly distributed across cats:
-    for i=1,...,ncat:  hicat[i] <= hi[i] < hicat[i+1]
+  Check if new ice thicknesses are correctly distributed across categories.
+  Category convention:
+      hicat[i] <= hi[i] < hicat[i+1]
+  Categories with aice <= aice_tol are treated as empty.
   """
-  cat_missed = None
-  hcat_new = None
-  if np.all(ain_new == 0):
-    #print('check_ithkn_cats: no ice, ice conc = 0, skipped ...')
-    return cat_missed, hcat_new
+  hicat = np.asarray(hicat, dtype=float)
+  hin_new = np.asarray(hin_new, dtype=float)
+  ain_new = np.asarray(ain_new, dtype=float)
 
-  ncat = hicat.shape[0] - 1
-  
-  # Find which bin each value falls into
-  hcat_new = np.digitize(hin_new, hicat).astype(float)  # ice cat for new ice thicknesses
-  if np.any(ain_new == 0): 
-    hcat_new[ain_new == 0] = np.nan
+  ncat = len(hicat) - 1
 
-  hcat_indx = np.arange(1,ncat+1)
-  ivals = ~np.isnan(hcat_new)
-  err_indx = hcat_new[ivals] != hcat_indx[ivals]
+  if len(hin_new) != ncat or len(ain_new) != ncat:
+    raise ValueError("Input arrays must have ncat elements.")
+
+  # Identify nonempty categories.
+  active = ain_new > aice_tol
+
+  if not np.any(active):
+    return None, np.full(ncat, np.nan)
+
+  # Assign thicknesses to categories.
+  hcat_new = np.digitize(hin_new, hicat).astype(float)
+
+  # Ignore empty categories.
+  hcat_new[~active] = np.nan
+
+  # Expected category indices (1-based).
+  hcat_indx = np.arange(1, ncat + 1)
+
+  # Check category assignment.
+  err_indx = active & (hcat_new != hcat_indx)
+
   if np.any(err_indx):
-    cat_missed = np.where(ivals)[0][err_indx] + 1
+    cat_missed = np.where(err_indx)[0] + 1
+  else:
+    cat_missed = None
 
   return cat_missed, hcat_new
 
-def adjust_thkncats_aice(ain_new, vin_new, vtot_target, \
+def adjust_thkncats_aice( ain_new, vin_new, vtot_target,
+  hicat,  bnd_min=0., lambda_h=0.1, puny=1.e-12, 
+  cost_fn='aice', verbose=False):
+  """
+  Redistribute ice conc and thickn across ice thickness categories
+  preserving aggregated ice conc
+
+  Approach: Minimize normalized changes in ice concentration
+    and deviations of ice thickness from category midpoints.
+
+ cost_fn: Cost Function Options
+   aice: J = sum [(ai - ai0)**2]
+   aice_ithkn: 
+     J = sum[ (aice-aice0 / Ascale)**2] + lambda * sum[ai / Ascale * (hice-hice0 / Hscale)**2] )
+     Do not want to penalize thickness in empty category (where aice=0)
+     therefore weigh by ice conc.
+
+  ain_new - new ice conc by cats
+  vin_new - new ice vol per unit cell area m3/m2_cell
+  ai_new  - new aggregated ice conc - has to be preserved
+  vtot_target - target value of ice vol / m2_cell (cell mean ice thickn) that try to conserve
+  hicat - lower bounds of ice thickness cats + the last upper bound
+  bnd_min - lower bound for ice conc. in the categories [bnd_min, 1],  bnd_min should be close to 0 or 0
+  lambda_h: Weight assigned to thickness midpoint penalty.
+  puny : numerical tolerance (~zero). 
+  """
+  from scipy.optimize import minimize
+ 
+  ai0 = np.asarray(ain_new, dtype=float).copy()
+  vi0 = np.asarray(vin_new, dtype=float).copy()
+  hicat = np.asarray(hicat, dtype=float).copy()
+      
+  ai_target = np.sum(ai0)
+  if ai_target > 1.:
+    ai0 = ai0 / np.sum(ai0)
+    ai_target = np.sum(ai0)
+
+  ncat = len(ai0)
+      
+  if ai_target <= puny:
+    return ai0, vi0
+          
+  # Category thickness limits
+  hmin = hicat[:-1].copy()
+  hmax = hicat[1:].copy()
+  
+  hmin[0] = max(hmin[0], 1.e-3)
+  
+  # List of min / max bounds for ice thickness cats    
+  # Small margin to avoid values on category boundaries
+  eps_h = 1.e-8
+  hmin += eps_h
+  hmax -= eps_h
+
+  # Sanity check: preserve total ice concentration and
+  # reduce target ice volume if it exceeds the allowed maximum.
+  vmin = ai_target * hmin[0]
+  vmax = ai_target * hmax[-1]  # max possible ice volume that can be redistributed
+
+  if vtot_target > vmax:
+    print("WARNING: Minimization input incosistent: Target ice volume > maximum allowed by ITD.")
+    print(f"        Original volume target: {vtot_target:.8f}, aice: {ai_target:.8f}")
+    print(f"        Adjusted volume target: {vmax:.8f}")
+    vtot_target = vmax
+
+  elif vtot_target < vmin:
+    print("WARNING: Minimization input inconsistent: Target ice volume < minimum allowed by ITD.")
+    print(f"        Original volume target: {vtot_target:.8f}, aice: {ai_target:.8f}")
+    print(f"        Adjusted volume target: {vmin:.8f}")
+    vtot_target = vmin
+
+  # Category midpoint thicknesses
+  hmid = 0.5 * (hmin + hmax)
+  
+  # Thickness normalization
+  hscale = hmax - hmin
+
+  # Initial guess
+  hi0 = hmid.copy()
+  
+  # For the concentration variables, start from original values
+  # Form an array with ice conc and ice thicknesses in 1 array
+  # First-guess vector of ai and hi.
+  X0 = np.concatenate([ai0, hi0])
+  
+  # Normalization scales
+  ascale = max(ai_target, puny)
+
+  # Objective function
+  if cost_fn == 'aice_ithkn':
+    def objective(X):
+      ai = X[:ncat]
+      hi = X[ncat:]
+
+      # Normalized concentration deviations
+      da = (ai - ai0) / ascale
+
+      # Normalized thickness deviations from category midpoints
+      dh = (hi - hmid) / hscale
+
+      # Formulate the objective function for minimization:
+      J_a = np.sum(da**2)
+      # Weight thickness penalty by category concentration
+      J_h = np.sum((ai / ai_target) * dh**2)
+
+      Jobj = J_a + lambda_h * J_h
+      return Jobj
+
+  elif cost_fn == 'aice':
+    def objective(X):
+      ai = X[:ncat]
+      Jobj = np.sum((ai - ai0)**2)
+      return Jobj 
+
+  # Minimization constraints
+  constraints = [
+    {'type': 'eq', 'fun': lambda X: np.sum(X[:ncat]) - ai_target},  # sum(ai) = atot
+    {'type': 'eq', 'fun': lambda X: np.sum(X[:ncat] * X[ncat:]) - vtot_target}  # sum(ai_new*hi_new) = vitot
+  ]
+
+  # Bounds
+  bounds = ( [(bnd_min, 1)] * ncat + list(zip(hmin, hmax)) )
+
+  # Optimization
+  res = minimize( 
+      objective, 
+      X0, 
+      method='SLSQP',
+      bounds=bounds, 
+      constraints=constraints,
+      options={
+          'ftol': 1.e-8,
+          'maxiter': 2000,
+          'disp': False
+      }
+  )
+
+  # Solutions from optimization
+  #if not res.success:
+  #  print("WARNING: Minimization:", res.message)
+
+  # Extract solution, even if optimizer reports failure
+  ain_new = res.x[:ncat].copy()
+  hin_new = res.x[ncat:].copy()
+
+  vin_new = ain_new * hin_new
+
+  # Check conservation, relative error.
+  err_aice = abs(np.sum(ain_new) - ai_target) / ai_target
+  err_vice = abs(np.sum(vin_new) - vtot_target) / vtot_target
+
+  # Check category assignment
+  cat_missed, hcat_new = check_ithkn_cats(hicat, hin_new, ain_new)
+
+  # Check whether the returned solution is acceptable
+  abs_err = 1.e-3
+  rel_err = 1.e-4
+
+  valid_sol = (
+      np.isfinite(ain_new).all() and
+      np.isfinite(vin_new).all() and
+      np.all(ain_new >= bnd_min) and
+      np.all(ain_new <= 1.0) and
+      np.isclose(np.sum(ain_new), ai_target,
+               rtol=rel_err, atol=abs_err) and
+      np.isclose(np.sum(vin_new), vtot_target,
+               rtol=rel_err, atol=abs_err) and
+      cat_missed is None
+  )
+
+  if not valid_sol:
+      print("WARNING: Invalid redistribution solution")
+      print(f"  Optimizer status: {res.message}")
+      print(f"  Optimization success: {res.success}")
+      print(f"  Ice conc new: {np.sum(ain_new):.12f}")
+      print(f"        target: {ai_target:.12f}")
+      print(f"  Ice volume new: {np.sum(vin_new):.12f}")
+      print(f"          target: {vtot_target:.12f}")
+      print(f"  Area relat error: {err_aice:.3e}")
+      print(f"  Volume relat error: {err_vice:.3e}")
+      print(f"  Category mismatch: {cat_missed}")
+      print(f"  ain_new: {ain_new}")
+      print(f"  vin_new: {vin_new}")
+      print(f"  hin_new: {hin_new}")
+      print(f"  cat_missed: {cat_missed}")
+
+      raise RuntimeError("Ice redistribution failed validation")
+
+  if verbose:
+      print(f"Optimization success: {res.success}")
+      print(f"Objective function: {res.fun:.6e}")
+      print(f"Total ice concentration: {np.sum(ain_new):.12f}")
+      print(f"Total ice volume: {np.sum(vin_new):.12f}")
+      print(f"Area conservation error: {err_aice:.3e}")
+      print(f"Volume conservation error: {err_vice:.3e}")
+      print(f"Category mismatch: {cat_missed}")
+
+  return ain_new, vin_new
+
+def adjust_thkncats_aice_v0(ain_new, vin_new, vtot_target, \
                          hicat, dhi_min, bnd_min = 1e-8, puny=1e-12):
   """
+    Older version with simpler cost function:
+    J = (aice - aice0)**2
+
     Redistribute ice across ice thickness categories
     preserving aggregated ice conc
 
@@ -1198,8 +1415,6 @@ def adjust_thkncats_aice(ain_new, vin_new, vtot_target, \
   ncat = hicat.shape[0] - 1
   # ice thkn or m3/m2_ice
   hin_new = np.divide(vin_new, ain_new, out=np.zeros_like(vin_new), where=ain_new != 0) 
-  #hin_old = np.divide(vin_old, ain_old, out=np.zeros_like(vin_old), where=ain_old != 0)
-  #hin_fltr = hin_new[hin_new != 0]
 
   #Check which cat. each value falls into
   cat_missed, hcat_new = check_ithkn_cats(hicat, hin_new, ain_new)
@@ -1212,7 +1427,6 @@ def adjust_thkncats_aice(ain_new, vin_new, vtot_target, \
   # and possibly total ice vol. per m2 grid area
   #vtot_old = np.sum(vin_old)
   vtot_new = np.sum(vin_new)
-  # assert abs(vtot_old - vtot_new) < 1.
 
   hice_new = np.sum(vin_new)/ai_new # m3 / m2 - vol of ice per m2 of ice new
 
@@ -1233,9 +1447,8 @@ def adjust_thkncats_aice(ain_new, vin_new, vtot_target, \
   # Minimization criterion:
   def objective(X):
     ai = X[:ncat]
-    dsqr = np.sum((ai-ai0)**2)
- 
-    return dsqr
+    Jobj = np.sum((ai-ai0)**2)
+    return Jobj
 
   constraints = [
     {'type': 'eq', 'fun': lambda X: np.sum(X[:ncat]) - ai_new},  # sum(ai) = atot
@@ -1243,7 +1456,6 @@ def adjust_thkncats_aice(ain_new, vin_new, vtot_target, \
   ]
 
   # Bounds: see above constraints
-  #bnd_min = 1.e-8   # this is lower bound for ain_new > bnd_min and no upper bound = None
   hicat[0] = 1.e-3  # to avoid 0 thickness
   bounds = [(bnd_min, None)]*ncat + [(hicat[i]+puny, hicat[i+1]-puny) for i in range(ncat)]
 
